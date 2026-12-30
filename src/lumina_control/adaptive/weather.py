@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import threading
 import time
 import urllib.parse
 import urllib.request
@@ -56,6 +57,7 @@ class OpenMeteoClient:
     def __init__(self, cache_ttl_sec: float = 900.0, timeout_sec: float = 8.0) -> None:
         self._cache_ttl = cache_ttl_sec
         self._timeout = timeout_sec
+        self._lock = threading.Lock()
         self._cached: Optional[WeatherLightSnapshot] = None
         self._cached_coords: Optional[tuple[float, float]] = None
 
@@ -69,58 +71,59 @@ class OpenMeteoClient:
         lat = max(-89.5, min(89.5, float(latitude)))
         lon = max(-180.0, min(180.0, float(longitude)))
         coords = (round(lat, 3), round(lon, 3))
-        now = time.monotonic()
-        if (
-            not force_refresh
-            and self._cached is not None
-            and self._cached_coords == coords
-            and (now - self._cached.fetched_ts) < self._cache_ttl
-        ):
-            return self._cached
+        with self._lock:
+            now = time.monotonic()
+            if (
+                not force_refresh
+                and self._cached is not None
+                and self._cached_coords == coords
+                and (now - self._cached.fetched_ts) < self._cache_ttl
+            ):
+                return self._cached
 
-        params = urllib.parse.urlencode(
-            {
-                "latitude": f"{lat:.4f}",
-                "longitude": f"{lon:.4f}",
-                "current": "cloud_cover,shortwave_radiation,is_day",
-                "daily": "sunrise,sunset",
-                "timezone": "auto",
-                "forecast_days": 1,
-            }
-        )
-        url = f"{self.FORECAST_URL}?{params}"
-        try:
-            req = urllib.request.Request(url, headers={"User-Agent": "LuminaControl/0.6"})
-            with urllib.request.urlopen(req, timeout=self._timeout) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-
-            cur = data.get("current") or {}
-            daily = data.get("daily") or {}
-            sr_list = daily.get("sunrise") or []
-            ss_list = daily.get("sunset") or []
-
-            snap = WeatherLightSnapshot(
-                shortwave_radiation_wm2=float(cur.get("shortwave_radiation") or 0.0),
-                cloud_cover_pct=float(cur.get("cloud_cover") or 0.0),
-                is_day=bool(int(cur.get("is_day") or 0)),
-                sunrise_minutes=parse_iso_time_to_minutes(sr_list[0]) if sr_list else None,
-                sunset_minutes=parse_iso_time_to_minutes(ss_list[0]) if ss_list else None,
-                fetched_ts=now,
+            params = urllib.parse.urlencode(
+                {
+                    "latitude": f"{lat:.4f}",
+                    "longitude": f"{lon:.4f}",
+                    "current": "cloud_cover,shortwave_radiation,is_day",
+                    "daily": "sunrise,sunset",
+                    "timezone": "auto",
+                    "forecast_days": 1,
+                }
             )
-            self._cached = snap
-            self._cached_coords = coords
-            _logger.info(
-                "Open-Meteo fetched (%.4f, %.4f): GHI=%.1f W/m2, cloud=%.0f%%, is_day=%s",
-                lat,
-                lon,
-                snap.shortwave_radiation_wm2,
-                snap.cloud_cover_pct,
-                snap.is_day,
-            )
-            return snap
-        except Exception as exc:
-            _logger.warning("Open-Meteo fetch failed (falling back to offline NOAA): %r", exc)
-            return self._cached
+            url = f"{self.FORECAST_URL}?{params}"
+            try:
+                req = urllib.request.Request(url, headers={"User-Agent": "LuminaControl/0.8"})
+                with urllib.request.urlopen(req, timeout=self._timeout) as resp:
+                    data = json.loads(resp.read().decode("utf-8"))
+
+                cur = data.get("current") or {}
+                daily = data.get("daily") or {}
+                sr_list = daily.get("sunrise") or []
+                ss_list = daily.get("sunset") or []
+
+                snap = WeatherLightSnapshot(
+                    shortwave_radiation_wm2=float(cur.get("shortwave_radiation") or 0.0),
+                    cloud_cover_pct=float(cur.get("cloud_cover") or 0.0),
+                    is_day=bool(int(cur.get("is_day") or 0)),
+                    sunrise_minutes=parse_iso_time_to_minutes(sr_list[0]) if sr_list else None,
+                    sunset_minutes=parse_iso_time_to_minutes(ss_list[0]) if ss_list else None,
+                    fetched_ts=time.monotonic(),
+                )
+                self._cached = snap
+                self._cached_coords = coords
+                _logger.info(
+                    "Open-Meteo fetched (%.4f, %.4f): GHI=%.1f W/m2, cloud=%.0f%%, is_day=%s",
+                    lat,
+                    lon,
+                    snap.shortwave_radiation_wm2,
+                    snap.cloud_cover_pct,
+                    snap.is_day,
+                )
+                return snap
+            except Exception as exc:
+                _logger.warning("Open-Meteo fetch failed (falling back to offline NOAA): %r", exc)
+                return self._cached
 
     def geocode_city(self, city_name: str) -> Optional[tuple[str, float, float]]:
         """Resolve a user-entered city name to public city-center (display_name, lat, lon)."""

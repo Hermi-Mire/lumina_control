@@ -1,6 +1,24 @@
 # 开发日志 (Changelog)
 
-本项目遵循 [Semantic Versioning](https://semver.org/) 规范，记录 Lumina Control 从多显卡硬件排障原型到 v0.7.0 的全部演进历程。
+本项目遵循 [Semantic Versioning](https://semver.org/) 规范，记录 Lumina Control 从多显卡硬件排障原型到 v0.8.0 的全部演进历程。
+
+---
+
+## [0.8.0] - 2026-12-30
+
+### 修复 (Fixed)
+- **修复双显卡环境每 10–20 分钟偶发黑屏并恢复默认亮度/色温问题**：
+  - **单屏直连 dxva2**：运行时硬件 DDC/CI 写入改为直接通过目标屏幕 `HMONITOR` 发送 `dxva2.SetVCPFeature`，彻底摆脱 `screen_brightness_control` 每次写入都重新初始化 WMI COM 并枚举双显卡全部物理显示器的高风险开销与句柄泄漏隐患。
+  - **驱动调用全局串行化与同帧合并**：新增进程级 `DISPLAY_DRIVER_LOCK` 串行化 `dxva2` 与 `SetDeviceGammaRamp` 调用；亮度与护眼色温在同一过渡帧合并为**单次原子 Gamma LUT 写入**，软件 Gamma 刷新上限调整至 20Hz (`50ms`)，并增加字节级相同 LUT 跳过逻辑。
+  - **自适应调度去重与气象并发锁**：`AdaptiveScheduler` 仅在目标值真实变化时派发调整；`OpenMeteoClient` 增加线程锁避免主线程与后台线程并发重复请求。
+  - **Gamma LUT 自愈守护与系统显示事件捕获**：监听 Win32 `WM_DISPLAYCHANGE` / `WM_POWERBROADCAST` 事件，并增加 12 秒一次的零写入只读检测——即便外部驱动、系统校准加载器或休眠唤醒意外清空 Gamma 表，也会自动记录日志并恢复当前亮度与护眼色温。
+- **修复设置面板切换「控制模式」与「运行模式」后控制面板不同步的 Bug**：
+  - 修复 PySide6 将 `BackendKind(str, Enum)` 存入 `QComboBox` 时退化为普通 `str` 导致 `isinstance(..., BackendKind)` 静默失败的问题。
+  - `switch_backend()` 切换控制模式（如 `Gamma ↔ 遮罩`）时现在会无缝保留当前逻辑亮度与护眼色温，不再跳回 100% / 6500K，且浮窗角标即时同步更新。
+  - 切换自适应「运行模式」下拉框时立即同步更新控制面板的自动状态标签。
+
+### 简化与优化 (Changed)
+- **移除与「平衡亮度映射」重复的基底亮度/基底护眼输入项**：各显示器硬件亮度差异统一由「显示器与校准 → 三点平衡亮度映射曲线（最低/中点/最高）」按每屏独立精准校准，保留独立的「色温科学调节」开关与简洁的「科学调节幅度（混合强度）」滑块。
 
 ---
 

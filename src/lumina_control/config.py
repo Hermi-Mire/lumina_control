@@ -114,10 +114,9 @@ class AdaptiveSettings:
     control_brightness: bool = True
     control_eye_care: bool = True
 
-    # User baseline + dry/wet blend ratio (so scientific adjustment adapts to each display's hardware)
-    base_brightness: int = 65  # User's comfortable neutral brightness baseline (0..100)
-    base_eye_care: int = 10  # User's comfortable baseline eye-care warmth (0..100)
-    blend_ratio: int = 75  # Dry/Wet mix % (0 = pure user baseline, 100 = full scientific curve)
+    # Application intensity % (100 = full scientific swing; lower = gentler modulation around neutral midpoint)
+    # Per-monitor hardware brightness differences are handled by each monitor's 3-point Balance Calibration Curve.
+    blend_ratio: int = 100
 
     # City-based location (no device GPS or IP tracking; user enters city once or skips)
     first_run_city_prompted: bool = False
@@ -238,9 +237,7 @@ class AppConfig:
                 mode=mode,
                 control_brightness=bool(ad.get("control_brightness", True)),
                 control_eye_care=bool(ad.get("control_eye_care", True)),
-                base_brightness=max(5, min(100, int(ad.get("base_brightness", 65)))),
-                base_eye_care=max(0, min(100, int(ad.get("base_eye_care", 10)))),
-                blend_ratio=max(0, min(100, int(ad.get("blend_ratio", 75)))),
+                blend_ratio=max(0, min(100, int(ad.get("blend_ratio", 100)))),
                 first_run_city_prompted=bool(ad.get("first_run_city_prompted", False)),
                 city_name=str(ad.get("city_name", "北京")),
                 latitude=round(max(-89.5, min(89.5, float(ad.get("latitude", 39.9042)))), 4),

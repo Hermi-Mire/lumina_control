@@ -64,9 +64,9 @@ class SmoothTransitionEngine:
     """Background 60Hz interpolator that sleeps at 0% CPU when all displays are settled."""
 
     FRAME_INTERVAL = 1.0 / 60.0  # ~16.7ms loop tick
-    # Cap software Gamma/Overlay writes to ~33Hz (30ms) — visually fluid while avoiding
-    # hammering legacy GPU WDDM drivers with excessive SetDeviceGammaRamp calls.
-    SW_MIN_INTERVAL = 0.030
+    # Cap software Gamma/Overlay writes to 20Hz (50ms) — visually fluid while dramatically
+    # reducing GDI SetDeviceGammaRamp ioctl pressure on legacy dual-GPU WDDM drivers.
+    SW_MIN_INTERVAL = 0.050
 
     def __init__(
         self,
@@ -263,9 +263,28 @@ class SmoothTransitionEngine:
                             track.last_write_ts = now
                             writes.append((mid, nxt))
 
-            # Execute actual backend calls outside the lock so UI/hotkeys never stall
-            for mid, out_val in writes:
-                self._apply_fn(mid, out_val)
+            # Execute actual backend calls outside the lock so UI/hotkeys never stall.
+            # Coalesce simultaneous brightness + eye-care writes for the same monitor into ONE write!
+            if writes:
+                coalesced: list[tuple[str, float]] = []
+                ec_map: dict[str, float] = {}
+                for mid, out_val in writes:
+                    if mid.startswith("__eye_care__:"):
+                        ec_map[mid[len("__eye_care__:") :]] = out_val
+                    else:
+                        coalesced.append((mid, out_val))
+                # Apply eye-care first so any combined brightness+eyecare Gamma monitor gets updated cleanly
+                # and skip redundant duplicate Gamma write when both fired in the same tick.
+                emitted_ec: set[str] = set()
+                for mid, out_val in coalesced:
+                    if mid in ec_map:
+                        # Update eye-care kelvin state first, then brightness+kelvin writes once
+                        self._apply_fn(f"__eye_care_state__:{mid}", ec_map[mid])
+                        emitted_ec.add(mid)
+                    self._apply_fn(mid, out_val)
+                for real_mid, ec_val in ec_map.items():
+                    if real_mid not in emitted_ec:
+                        self._apply_fn(f"__eye_care__:{real_mid}", ec_val)
 
             # Sleep remainder of the 60Hz frame
             frame_elapsed = time.monotonic() - prev_tick

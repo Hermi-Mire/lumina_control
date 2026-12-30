@@ -34,6 +34,7 @@ BrightnessListener = Callable[[Dict[str, int], str], None]
 EyeCareListener = Callable[[int, bool, str], None]
 
 _EYE_CARE_PREFIX = "__eye_care__:"
+_EYE_CARE_STATE_PREFIX = "__eye_care_state__:"
 
 
 def match_sbc_info(
@@ -581,7 +582,7 @@ class DisplayManager:
             self.config_store.save()
 
     def switch_backend(self, monitor_id: str, new_kind: BackendKind, *, save: bool = True) -> bool:
-        """Switch the active backend of a monitor (resetting prior software dimmers cleanly)."""
+        """Switch the active backend seamlessly while preserving current brightness & eye-care warmth."""
         with self._lock:
             mon = self._monitors.get(monitor_id)
             if mon is None or new_kind not in mon.available_backends:
@@ -590,10 +591,17 @@ class DisplayManager:
                 return True
 
             old_kind = mon.active_backend
+            prev_logical = mon.brightness
+            eff_ec = 0.0 if self._eye_care_paused else float(mon.eye_care_strength)
+            eff_kelvin = eye_care_strength_to_kelvin(eff_ec)
+
             if old_kind == BackendKind.GAMMA:
                 gb = self._backends.get(BackendKind.GAMMA)
                 if isinstance(gb, GammaRampBackend):
-                    gb.reset_monitor(mon.device_name)
+                    if eff_kelvin < 6500:
+                        gb.apply(mon.device_name, brightness=100.0, kelvin=eff_kelvin, force=True)
+                    else:
+                        gb.reset_monitor(mon.device_name)
             elif old_kind == BackendKind.OVERLAY:
                 ob = self._backends.get(BackendKind.OVERLAY)
                 if isinstance(ob, OverlayBackend):
@@ -603,17 +611,48 @@ class DisplayManager:
             saved = self.config.get_monitor_settings(mon.stable_key)
             saved.preferred_backend = new_kind.value
 
+            # Carry over current logical brightness cleanly into the newly selected backend
+            target_out = mon.calibration.map_input_to_output(prev_logical)
             new_backend = self._backends.get(new_kind)
             if new_backend is not None:
-                val = new_backend.get_brightness(mon)
-                actual_out = 100.0 if val is None else float(val)
-                mon.brightness = int(round(mon.calibration.map_output_to_input(actual_out)))
+                if new_kind == BackendKind.GAMMA and isinstance(new_backend, GammaRampBackend):
+                    new_backend.apply(mon.device_name, brightness=target_out, kelvin=eff_kelvin, force=True)
+                else:
+                    new_backend.set_brightness(mon, target_out)
+                mon.brightness = prev_logical
                 self._transition.sync_monitor(
-                    mon.monitor_id, actual_out, new_kind.is_hardware
+                    mon.monitor_id, target_out, new_kind.is_hardware
                 )
         if save:
             self.config_store.save()
+        _logger.info("Switched monitor %s backend: %s -> %s (kept brightness=%d%%)", mon.display_name, old_kind.value, new_kind.value, prev_logical)
         return True
+
+    def verify_and_heal_gamma(self) -> int:
+        """Read-only check across all displays; re-apply Gamma LUT if OS/GPU driver reset it."""
+        gb = self._backends.get(BackendKind.GAMMA)
+        if not isinstance(gb, GammaRampBackend):
+            return 0
+        healed = 0
+        with self._lock:
+            mons = [self._monitors[mid] for mid in self._monitor_order if mid in self._monitors]
+            paused = self._eye_care_paused
+
+        for mon in mons:
+            if BackendKind.GAMMA not in mon.available_backends:
+                continue
+            exp_b = (
+                mon.calibration.map_input_to_output(mon.brightness)
+                if mon.active_backend == BackendKind.GAMMA
+                else 100.0
+            )
+            exp_k = 6500 if paused else eye_care_strength_to_kelvin(mon.eye_care_strength)
+            try:
+                if gb.verify_and_heal(mon.device_name, exp_b, exp_k):
+                    healed += 1
+            except Exception as exc:
+                _logger.debug("Gamma self-heal check failed for %s: %r", mon.device_name, exc)
+        return healed
 
     def set_brightness(
         self,
@@ -713,6 +752,19 @@ class DisplayManager:
         return int(round(sum(m.brightness for m in mons) / len(mons)))
 
     def _apply_output_now(self, monitor_id: str, output_value: float) -> bool:
+        if monitor_id.startswith(_EYE_CARE_STATE_PREFIX):
+            real_mid = monitor_id[len(_EYE_CARE_STATE_PREFIX) :]
+            with self._lock:
+                mon = self._monitors.get(real_mid)
+            if mon is None:
+                return False
+            mon.color_temp_k = eye_care_strength_to_kelvin(output_value)
+            # If this monitor uses Gamma for brightness, skip the intermediate Gamma write here —
+            # the immediately following brightness write will commit brightness + kelvin atomically.
+            if mon.active_backend == BackendKind.GAMMA:
+                return True
+            return self._apply_monitor_eye_care_now(real_mid, output_value)
+
         if monitor_id.startswith(_EYE_CARE_PREFIX):
             real_mid = monitor_id[len(_EYE_CARE_PREFIX) :]
             return self._apply_monitor_eye_care_now(real_mid, output_value)

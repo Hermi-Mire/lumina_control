@@ -250,26 +250,27 @@ def evaluate_scientific_model(
     raw_sci_brightness = max(b_min, min(b_max, int(round(circadian_brightness - fatigue_dim))))
     raw_sci_eye_care = max(0, min(100, int(round(target_eye_care))))
 
-    # 5. Dry/Wet blend around user's personal display baseline:
-    #    final = baseline + blend_ratio * (scientific - baseline)
+    # 5. Scientific application strength (0% = neutral midpoint, 100% = full scientific curve).
+    #    Per-monitor hardware brightness differences are calibrated via each monitor's 3-point Balance Curve.
     blend_pct = max(0, min(100, int(settings.blend_ratio)))
     wet = blend_pct / 100.0
-    blended_b = settings.base_brightness + wet * (raw_sci_brightness - settings.base_brightness)
+    neutral_b = (b_min + b_max) / 2.0
+    blended_b = neutral_b + wet * (raw_sci_brightness - neutral_b)
     final_brightness = max(b_min, min(b_max, int(round(blended_b))))
 
     if settings.control_eye_care:
-        blended_e = settings.base_eye_care + wet * (raw_sci_eye_care - settings.base_eye_care)
+        blended_e = settings.day_eye_care + wet * (raw_sci_eye_care - settings.day_eye_care)
         final_eye_care = max(0, min(100, int(round(blended_e))))
     else:
-        final_eye_care = max(0, min(100, int(settings.base_eye_care)))
+        final_eye_care = max(0, min(100, int(settings.day_eye_care)))
     final_kelvin = eye_care_strength_to_kelvin(final_eye_care)
 
     sr_str = format_minutes_hhmm(sunrise_min)
     ss_str = format_minutes_hhmm(sunset_min)
     ec_summary = (
         L(
-            f"护眼 {final_eye_care}% ({final_kelvin}K, 基底 {settings.base_eye_care}%→科学 {raw_sci_eye_care}%)",
-            f"Eye Care {final_eye_care}% ({final_kelvin}K, Base {settings.base_eye_care}%→Sci {raw_sci_eye_care}%)",
+            f"护眼 {final_eye_care}% ({final_kelvin}K)",
+            f"Eye Care {final_eye_care}% ({final_kelvin}K)",
         )
         if settings.control_eye_care
         else L(
@@ -277,15 +278,18 @@ def evaluate_scientific_model(
             "Scientific color-temp sync disabled (keeping manual warmth)",
         )
     )
+    blend_note = (
+        ""
+        if blend_pct == 100
+        else L(f"（科学参考 {raw_sci_brightness}% · 强度 {blend_pct}%）", f" (Sci {raw_sci_brightness}% · Strength {blend_pct}%)")
+    )
     summary = L(
         f"来源: {source} | 估算室内照度 {indoor_lux:.0f} lx (太阳辐射 {ghi:.0f} W/m²)\n"
         f"日出 {sr_str} · 日落 {ss_str} | 节律夜间权重 {evening_factor*100:.0f}% | 连续用眼 {active_usage_minutes:.0f} 分钟\n"
-        f"亮度: 基底 {settings.base_brightness}% → 科学参考 {raw_sci_brightness}% → 干湿混合({blend_pct}%) = {final_brightness}%\n"
-        f"{ec_summary}",
+        f"目标亮度 {final_brightness}%{blend_note} | {ec_summary}",
         f"Source: {source} | Est. Indoor {indoor_lux:.0f} lx (Solar {ghi:.0f} W/m²)\n"
         f"Sunrise {sr_str} · Sunset {ss_str} | Circadian Evening {evening_factor*100:.0f}% | Screen Time {active_usage_minutes:.0f} min\n"
-        f"Brightness: Base {settings.base_brightness}% → Sci {raw_sci_brightness}% → Blend({blend_pct}%) = {final_brightness}%\n"
-        f"{ec_summary}",
+        f"Target Brightness {final_brightness}%{blend_note} | {ec_summary}",
     )
 
     return AdaptiveDecision(
@@ -334,6 +338,8 @@ class AdaptiveScheduler:
         self._brightness_override_until: float = 0.0
         self._eye_care_override_until: float = 0.0
         self._last_decision: Optional[AdaptiveDecision] = None
+        self._last_applied_brightness: Optional[int] = None
+        self._last_applied_eye_care: Optional[int] = None
 
         self._stop_event = threading.Event()
         self._wake_event = threading.Event()
@@ -346,14 +352,18 @@ class AdaptiveScheduler:
     def notify_manual_brightness(self) -> None:
         mins = self._get_settings().manual_override_minutes
         self._brightness_override_until = time.monotonic() + mins * 60.0
+        self._last_applied_brightness = None
 
     def notify_manual_eye_care(self) -> None:
         mins = self._get_settings().manual_override_minutes
         self._eye_care_override_until = time.monotonic() + mins * 60.0
+        self._last_applied_eye_care = None
 
     def clear_manual_overrides(self) -> None:
         self._brightness_override_until = 0.0
         self._eye_care_override_until = 0.0
+        self._last_applied_brightness = None
+        self._last_applied_eye_care = None
         self.trigger_now()
 
     def override_remaining_minutes(self) -> int:
@@ -450,10 +460,20 @@ class AdaptiveScheduler:
                 decision = self.evaluate_once()
                 if settings.mode in ("scientific", "schedule"):
                     now_m = time.monotonic()
-                    apply_b = settings.control_brightness and (now_m >= self._brightness_override_until)
-                    apply_e = settings.control_eye_care and (now_m >= self._eye_care_override_until)
+                    can_b = settings.control_brightness and (now_m >= self._brightness_override_until)
+                    can_e = settings.control_eye_care and (now_m >= self._eye_care_override_until)
+                    # Deduplicate identical targets so we don't spam GPU drivers every 30s
+                    apply_b = can_b and (decision.target_brightness != self._last_applied_brightness)
+                    apply_e = can_e and (decision.target_eye_care != self._last_applied_eye_care)
                     if apply_b or apply_e:
+                        if apply_b:
+                            self._last_applied_brightness = decision.target_brightness
+                        if apply_e:
+                            self._last_applied_eye_care = decision.target_eye_care
                         self._on_apply(decision, apply_b, apply_e)
+                else:
+                    self._last_applied_brightness = None
+                    self._last_applied_eye_care = None
             except Exception as exc:
                 _logger.warning("Adaptive scheduler tick error: %r", exc)
 

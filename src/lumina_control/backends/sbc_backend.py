@@ -1,8 +1,12 @@
-"""Hardware WMI and DDC/CI (VCP) backends powered by screen-brightness-control."""
+"""Hardware WMI and DDC/CI (VCP) backends with direct single-monitor dxva2 writes."""
 
 from __future__ import annotations
 
+import ctypes
 import logging
+import threading
+import time
+from ctypes import wintypes
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
@@ -10,6 +14,71 @@ from ..models import BackendKind, MonitorInfo
 from .base import BrightnessBackend
 
 _logger = logging.getLogger(__name__)
+
+# Process-wide display driver serialization lock (prevents concurrent dxva2 + GDI Gamma driver contention)
+DISPLAY_DRIVER_LOCK = threading.RLock()
+
+_MONITOR_DEFAULTTONEAREST = 2
+_VCP_LUMINANCE = 0x10
+
+
+class _PHYSICAL_MONITOR(ctypes.Structure):
+    _fields_ = [("hPhysicalMonitor", wintypes.HANDLE), ("szPhysicalMonitorDescription", wintypes.WCHAR * 128)]
+
+
+def _direct_dxva2_set_vcp(monitor: MonitorInfo, value: int, max_tries: int = 4) -> Optional[bool]:
+    """Send VCP 0x10 directly to ONLY this monitor's HMONITOR via dxva2 (zero WMI, zero cross-GPU scan).
+
+    Returns True on success, False on write failure, or None if direct HMONITOR lookup is unavailable.
+    """
+    try:
+        user32 = ctypes.windll.user32
+        dxva2 = ctypes.windll.dxva2
+    except Exception:
+        return None
+
+    cx = int(monitor.rect.left + monitor.rect.width // 2)
+    cy = int(monitor.rect.top + monitor.rect.height // 2)
+    pt = wintypes.POINT(cx, cy)
+
+    user32.MonitorFromPoint.argtypes = [wintypes.POINT, wintypes.DWORD]
+    user32.MonitorFromPoint.restype = wintypes.HMONITOR
+    hmon = user32.MonitorFromPoint(pt, _MONITOR_DEFAULTTONEAREST)
+    if not hmon:
+        return None
+
+    dxva2.GetNumberOfPhysicalMonitorsFromHMONITOR.argtypes = [wintypes.HMONITOR, ctypes.POINTER(wintypes.DWORD)]
+    dxva2.GetNumberOfPhysicalMonitorsFromHMONITOR.restype = wintypes.BOOL
+    dxva2.GetPhysicalMonitorsFromHMONITOR.argtypes = [
+        wintypes.HMONITOR,
+        wintypes.DWORD,
+        ctypes.POINTER(_PHYSICAL_MONITOR),
+    ]
+    dxva2.GetPhysicalMonitorsFromHMONITOR.restype = wintypes.BOOL
+    dxva2.DestroyPhysicalMonitors.argtypes = [wintypes.DWORD, ctypes.POINTER(_PHYSICAL_MONITOR)]
+    dxva2.DestroyPhysicalMonitors.restype = wintypes.BOOL
+    dxva2.SetVCPFeature.argtypes = [wintypes.HANDLE, ctypes.c_ubyte, wintypes.DWORD]
+    dxva2.SetVCPFeature.restype = wintypes.BOOL
+
+    clamped = max(0, min(100, int(round(value))))
+    with DISPLAY_DRIVER_LOCK:
+        count = wintypes.DWORD(0)
+        if not dxva2.GetNumberOfPhysicalMonitorsFromHMONITOR(hmon, ctypes.byref(count)) or count.value <= 0:
+            return None
+        arr = (_PHYSICAL_MONITOR * count.value)()
+        if not dxva2.GetPhysicalMonitorsFromHMONITOR(hmon, count.value, arr):
+            return None
+        try:
+            for i in range(count.value):
+                handle = arr[i].hPhysicalMonitor
+                for attempt in range(max_tries):
+                    if dxva2.SetVCPFeature(handle, _VCP_LUMINANCE, wintypes.DWORD(clamped)):
+                        return True
+                    if attempt + 1 < max_tries:
+                        time.sleep(0.025)
+            return False
+        finally:
+            dxva2.DestroyPhysicalMonitors(count.value, arr)
 
 
 @dataclass
@@ -26,7 +95,8 @@ def query_sbc_monitors() -> List[dict[str, Any]]:
     try:
         import screen_brightness_control as sbc
 
-        return list(sbc.list_monitors_info(allow_duplicates=True))
+        with DISPLAY_DRIVER_LOCK:
+            return list(sbc.list_monitors_info(allow_duplicates=True))
     except Exception as exc:
         _logger.warning("screen_brightness_control.list_monitors_info failed: %r", exc)
         return []
@@ -42,11 +112,11 @@ def _extract_method_name(raw_info: dict[str, Any]) -> str:
 
 
 class SbcBackendBase(BrightnessBackend):
-    """Base adapter delegating to screen_brightness_control for a specific method."""
+    """Base adapter delegating to screen_brightness_control for discovery and WMI/VCP."""
 
     sbc_method_name: str  # "wmi" or "vcp"
 
-    def __init__(self, probe_max_tries: int = 3, runtime_max_tries: int = 8) -> None:
+    def __init__(self, probe_max_tries: int = 3, runtime_max_tries: int = 5) -> None:
         self._probe_max_tries = probe_max_tries
         self._runtime_max_tries = runtime_max_tries
         self._bindings: Dict[str, SbcBinding] = {}
@@ -79,13 +149,13 @@ class SbcBackendBase(BrightnessBackend):
             "allow_duplicates": True,
         }
         try:
-            # VCP accepts max_tries via windows.VCP.get_brightness; WMI does not.
-            if binding.method_name == "vcp":
-                values = sbc.windows.VCP.get_brightness(
-                    display=binding.index, max_tries=max_tries
-                )
-            else:
-                values = sbc.get_brightness(**kwargs)
+            with DISPLAY_DRIVER_LOCK:
+                if binding.method_name == "vcp":
+                    values = sbc.windows.VCP.get_brightness(
+                        display=binding.index, max_tries=max_tries
+                    )
+                else:
+                    values = sbc.get_brightness(**kwargs)
         except Exception as exc:
             _logger.debug(
                 "SBC %s get_brightness(index=%s) failed: %r",
@@ -102,24 +172,31 @@ class SbcBackendBase(BrightnessBackend):
             return None
         return max(0, min(100, int(round(val))))
 
-    def _call_set(self, binding: SbcBinding, value: int, max_tries: int) -> bool:
+    def _call_set(self, monitor: MonitorInfo, binding: SbcBinding, value: int, max_tries: int) -> bool:
+        clamped = max(0, min(100, int(round(value))))
+        if binding.method_name == "vcp":
+            # Direct single-monitor dxva2 write avoids WMI COM churn & cross-GPU handle enumeration
+            direct_ok = _direct_dxva2_set_vcp(monitor, clamped, max_tries=max_tries)
+            if direct_ok is True:
+                return True
+
         import screen_brightness_control as sbc
 
-        clamped = max(0, min(100, int(round(value))))
         try:
-            if binding.method_name == "vcp":
-                sbc.windows.VCP.set_brightness(
-                    clamped, display=binding.index, max_tries=max_tries
+            with DISPLAY_DRIVER_LOCK:
+                if binding.method_name == "vcp":
+                    sbc.windows.VCP.set_brightness(
+                        clamped, display=binding.index, max_tries=max_tries
+                    )
+                    return True
+                sbc.set_brightness(
+                    clamped,
+                    display=binding.index,
+                    method=binding.method_name,
+                    allow_duplicates=True,
+                    no_return=True,
                 )
                 return True
-            sbc.set_brightness(
-                clamped,
-                display=binding.index,
-                method=binding.method_name,
-                allow_duplicates=True,
-                no_return=True,
-            )
-            return True
         except Exception as exc:
             _logger.warning(
                 "SBC %s set_brightness(index=%s, value=%s) failed: %r",
@@ -151,7 +228,7 @@ class SbcBackendBase(BrightnessBackend):
         binding = self._bindings.get(monitor.monitor_id)
         if binding is None:
             return False
-        return self._call_set(binding, value, max_tries=self._runtime_max_tries)
+        return self._call_set(monitor, binding, value, max_tries=self._runtime_max_tries)
 
 
 class WmiBackend(SbcBackendBase):

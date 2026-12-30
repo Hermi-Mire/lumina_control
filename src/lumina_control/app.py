@@ -76,7 +76,7 @@ def run_diagnose(open_logs: bool = False) -> int:
 
 def run_gui(start_hidden: bool = False) -> int:
     """Start the PySide6 tray application, adaptive scheduler, flyout, and settings window."""
-    from PySide6.QtCore import QObject, Signal
+    from PySide6.QtCore import QAbstractNativeEventFilter, QObject, QTimer, Signal
     from PySide6.QtWidgets import QApplication, QSystemTrayIcon
 
     from .adaptive.engine import AdaptiveDecision, AdaptiveScheduler
@@ -111,6 +111,34 @@ def run_gui(start_hidden: bool = False) -> int:
     panel = ControlPanel(manager)
     osd = BrightnessOsd()
     tray = LuminaTrayIcon(panel)
+
+    # Catch Win32 WM_DISPLAYCHANGE (0x007E) & WM_POWERBROADCAST (0x0218) to log driver/display resets
+    # and auto-heal wiped Gamma LUTs (brightness + eye-care color temp).
+    class _WinDisplayEventFilter(QAbstractNativeEventFilter):
+        def nativeEventFilter(self, event_type, message):
+            try:
+                if event_type in (b"windows_generic_MSG", b"windows_dispatcher_MSG"):
+                    from ctypes import wintypes
+
+                    msg = wintypes.MSG.from_address(int(message))
+                    if msg.message == 0x007E:  # WM_DISPLAYCHANGE
+                        _logger.warning("OS native event: WM_DISPLAYCHANGE received; scheduling Gamma check")
+                        QTimer.singleShot(1500, manager.verify_and_heal_gamma)
+                    elif msg.message == 0x0218:  # WM_POWERBROADCAST
+                        _logger.info("OS native event: WM_POWERBROADCAST (wParam=%#x); scheduling Gamma check", msg.wParam)
+                        QTimer.singleShot(2000, manager.verify_and_heal_gamma)
+            except Exception:
+                pass
+            return False, 0
+
+    native_filter = _WinDisplayEventFilter()
+    app.installNativeEventFilter(native_filter)
+
+    # Lightweight 12s read-only Gamma LUT watchdog: zero writes unless OS/GPU driver wiped our LUT
+    gamma_guard_timer = QTimer()
+    gamma_guard_timer.setInterval(12000)
+    gamma_guard_timer.timeout.connect(manager.verify_and_heal_gamma)
+    gamma_guard_timer.start()
 
     # Thread-safe Qt signal bridge from background threads to GUI thread
     class _UiBridge(QObject):
@@ -269,6 +297,8 @@ def run_gui(start_hidden: bool = False) -> int:
             return
         cleaned_up = True
         _logger.info("Shutting down Lumina Control and restoring software dimmers.")
+        gamma_guard_timer.stop()
+        app.removeNativeEventFilter(native_filter)
         adaptive_scheduler.stop()
         input_manager.stop_all()
         manager.shutdown()

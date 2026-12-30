@@ -10,6 +10,7 @@ from typing import Dict, Optional
 
 from ..models import BackendKind, MonitorInfo
 from .base import BrightnessBackend
+from .sbc_backend import DISPLAY_DRIVER_LOCK
 
 _logger = logging.getLogger(__name__)
 
@@ -24,7 +25,7 @@ def kelvin_to_rgb_gains(kelvin: int) -> tuple[float, float, float]:
     """Convert correlated color temperature (1000K-10000K) to normalized RGB gains in [0, 1].
 
     Uses Tanner Helland's blackbody approximation (Planckian locus).
-    Reserved for Stage 4 eye-care color temperature control; returns (1, 1, 1) at 6500K.
+    Returns (1, 1, 1) at 6500K.
     """
     temp = max(1000, min(10000, int(kelvin)))
     if temp == 6500:
@@ -64,8 +65,18 @@ def build_gamma_ramp(brightness: float, kelvin: int = 6500) -> _GAMMA_ARRAY:
     return ramp
 
 
+def ramps_differ_significantly(a: _GAMMA_ARRAY, b: _GAMMA_ARRAY, tolerance: int = 260) -> bool:
+    """Check whether two 16-bit gamma ramps diverge meaningfully (e.g. after OS/GPU LUT reset)."""
+    # Sample high-end entries (index 255, 192, 128) across R/G/B — fast & resilient to minor rounding
+    for ch in range(3):
+        for idx in (128, 192, 255):
+            if abs(int(a[ch][idx]) - int(b[ch][idx])) > tolerance:
+                return True
+    return False
+
+
 class GammaRampBackend(BrightnessBackend):
-    """GPU-independent per-monitor LUT dimming via gdi32.SetDeviceGammaRamp."""
+    """GPU-independent per-monitor LUT dimming via gdi32.SetDeviceGammaRamp with dedup & self-heal."""
 
     kind = BackendKind.GAMMA
 
@@ -86,7 +97,9 @@ class GammaRampBackend(BrightnessBackend):
         self._gdi32.SetDeviceGammaRamp.restype = wintypes.BOOL
 
         self._original_ramps: Dict[str, _GAMMA_ARRAY] = {}
-        self._brightness_cache: Dict[str, int] = {}
+        self._last_applied_ramps: Dict[str, _GAMMA_ARRAY] = {}
+        self._last_ramp_bytes: Dict[str, bytes] = {}
+        self._brightness_cache: Dict[str, float] = {}
         self._kelvin_cache: Dict[str, int] = {}
         self._verified: Dict[str, bool] = {}
 
@@ -97,33 +110,34 @@ class GammaRampBackend(BrightnessBackend):
         if monitor.device_name in self._verified:
             return self._verified[monitor.device_name]
 
-        hdc = self._create_dc(monitor.device_name)
-        if not hdc:
-            self._verified[monitor.device_name] = False
-            return False
-
-        try:
-            current = _GAMMA_ARRAY()
-            if not self._gdi32.GetDeviceGammaRamp(hdc, ctypes.byref(current)):
+        with DISPLAY_DRIVER_LOCK:
+            hdc = self._create_dc(monitor.device_name)
+            if not hdc:
                 self._verified[monitor.device_name] = False
                 return False
 
-            # Save baseline ramp before writing anything
-            if monitor.device_name not in self._original_ramps:
-                backup = _GAMMA_ARRAY()
-                ctypes.memmove(backup, current, ctypes.sizeof(current))
-                self._original_ramps[monitor.device_name] = backup
+            try:
+                current = _GAMMA_ARRAY()
+                if not self._gdi32.GetDeviceGammaRamp(hdc, ctypes.byref(current)):
+                    self._verified[monitor.device_name] = False
+                    return False
 
-            # Verify driver actually accepts SetDeviceGammaRamp by writing identical ramp (zero flicker)
-            ok = bool(self._gdi32.SetDeviceGammaRamp(hdc, ctypes.byref(current)))
-            self._verified[monitor.device_name] = ok
-            return ok
-        except Exception as exc:
-            _logger.debug("Gamma probe failed for %s: %r", monitor.device_name, exc)
-            self._verified[monitor.device_name] = False
-            return False
-        finally:
-            self._gdi32.DeleteDC(hdc)
+                # Save baseline ramp before writing anything
+                if monitor.device_name not in self._original_ramps:
+                    backup = _GAMMA_ARRAY()
+                    ctypes.memmove(backup, current, ctypes.sizeof(current))
+                    self._original_ramps[monitor.device_name] = backup
+
+                # Verify driver actually accepts SetDeviceGammaRamp by writing identical ramp (zero flicker)
+                ok = bool(self._gdi32.SetDeviceGammaRamp(hdc, ctypes.byref(current)))
+                self._verified[monitor.device_name] = ok
+                return ok
+            except Exception as exc:
+                _logger.debug("Gamma probe failed for %s: %r", monitor.device_name, exc)
+                self._verified[monitor.device_name] = False
+                return False
+            finally:
+                self._gdi32.DeleteDC(hdc)
 
     def get_brightness(self, monitor: MonitorInfo) -> Optional[int]:
         if not self.supports(monitor):
@@ -133,40 +147,95 @@ class GammaRampBackend(BrightnessBackend):
     def set_brightness(self, monitor: MonitorInfo, value: float) -> bool:
         return self.apply(monitor.device_name, brightness=value, kelvin=monitor.color_temp_k)
 
-    def apply(self, device_name: str, brightness: float, kelvin: int = 6500) -> bool:
-        hdc = self._create_dc(device_name)
-        if not hdc:
-            return False
-        try:
-            if device_name not in self._original_ramps:
-                backup = _GAMMA_ARRAY()
-                if self._gdi32.GetDeviceGammaRamp(hdc, ctypes.byref(backup)):
-                    self._original_ramps[device_name] = backup
+    def apply(
+        self,
+        device_name: str,
+        brightness: float,
+        kelvin: int = 6500,
+        *,
+        force: bool = False,
+    ) -> bool:
+        clamped = max(0.0, min(100.0, float(brightness)))
+        ramp = build_gamma_ramp(clamped, kelvin=kelvin)
+        ramp_bytes = bytes(ramp)
 
-            clamped = max(0.0, min(100.0, float(brightness)))
-            ramp = build_gamma_ramp(clamped, kelvin=kelvin)
-            ok = bool(self._gdi32.SetDeviceGammaRamp(hdc, ctypes.byref(ramp)))
-            if ok:
+        with DISPLAY_DRIVER_LOCK:
+            # Skip redundant SetDeviceGammaRamp calls when the resulting 16-bit LUT is byte-identical
+            if not force and self._last_ramp_bytes.get(device_name) == ramp_bytes:
                 self._brightness_cache[device_name] = clamped
                 self._kelvin_cache[device_name] = kelvin
-            return ok
-        finally:
-            self._gdi32.DeleteDC(hdc)
+                return True
+
+            hdc = self._create_dc(device_name)
+            if not hdc:
+                return False
+            try:
+                if device_name not in self._original_ramps:
+                    backup = _GAMMA_ARRAY()
+                    if self._gdi32.GetDeviceGammaRamp(hdc, ctypes.byref(backup)):
+                        self._original_ramps[device_name] = backup
+
+                ok = bool(self._gdi32.SetDeviceGammaRamp(hdc, ctypes.byref(ramp)))
+                if ok:
+                    self._brightness_cache[device_name] = clamped
+                    self._kelvin_cache[device_name] = kelvin
+                    self._last_applied_ramps[device_name] = ramp
+                    self._last_ramp_bytes[device_name] = ramp_bytes
+                return ok
+            finally:
+                self._gdi32.DeleteDC(hdc)
+
+    def verify_and_heal(self, device_name: str, expected_brightness: float, expected_kelvin: int) -> bool:
+        """Read-only check whether OS/GPU driver reset this monitor's LUT; re-apply only if wiped.
+
+        Returns True if a reset was detected and healed, False otherwise.
+        """
+        if not self._verified.get(device_name, False):
+            return False
+        # Nothing custom applied (neutral 100% + 6500K) -> no healing needed
+        if expected_brightness >= 99.5 and expected_kelvin >= 6500:
+            return False
+
+        expected = build_gamma_ramp(expected_brightness, kelvin=expected_kelvin)
+        with DISPLAY_DRIVER_LOCK:
+            hdc = self._create_dc(device_name)
+            if not hdc:
+                return False
+            try:
+                current = _GAMMA_ARRAY()
+                if not self._gdi32.GetDeviceGammaRamp(hdc, ctypes.byref(current)):
+                    return False
+                if not ramps_differ_significantly(current, expected):
+                    return False
+            finally:
+                self._gdi32.DeleteDC(hdc)
+
+        _logger.warning(
+            "Detected OS/GPU Gamma LUT reset on %s; auto-restoring brightness=%.1f%% kelvin=%dK",
+            device_name,
+            expected_brightness,
+            expected_kelvin,
+        )
+        self.apply(device_name, brightness=expected_brightness, kelvin=expected_kelvin, force=True)
+        return True
 
     def reset_monitor(self, device_name: str) -> None:
         """Restore a single monitor to its original hardware gamma ramp."""
-        orig = self._original_ramps.get(device_name)
-        if orig is None:
-            return
-        hdc = self._create_dc(device_name)
-        if not hdc:
-            return
-        try:
-            self._gdi32.SetDeviceGammaRamp(hdc, ctypes.byref(orig))
-            self._brightness_cache[device_name] = 100
-            self._kelvin_cache[device_name] = 6500
-        finally:
-            self._gdi32.DeleteDC(hdc)
+        with DISPLAY_DRIVER_LOCK:
+            orig = self._original_ramps.get(device_name)
+            if orig is None:
+                return
+            hdc = self._create_dc(device_name)
+            if not hdc:
+                return
+            try:
+                self._gdi32.SetDeviceGammaRamp(hdc, ctypes.byref(orig))
+                self._brightness_cache[device_name] = 100.0
+                self._kelvin_cache[device_name] = 6500
+                self._last_applied_ramps.pop(device_name, None)
+                self._last_ramp_bytes.pop(device_name, None)
+            finally:
+                self._gdi32.DeleteDC(hdc)
 
     def restore(self) -> None:
         for device_name in list(self._original_ramps.keys()):

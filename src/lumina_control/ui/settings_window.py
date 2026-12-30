@@ -468,8 +468,9 @@ class SettingsWindow(QWidget):
         form.addWidget(QLabel(L("控制模式:", "Control Mode:")), 1, 0)
         mode_combo = QComboBox()
         for kind in mon.available_backends:
-            mode_combo.addItem(kind.label, kind)
-        idx = mode_combo.findData(mon.active_backend)
+            # Store plain str (.value) because PySide6 converts str-Enum QVariant back to str
+            mode_combo.addItem(kind.label, kind.value)
+        idx = mode_combo.findData(mon.active_backend.value)
         if idx >= 0:
             mode_combo.setCurrentIndex(idx)
         mode_combo.currentIndexChanged.connect(
@@ -548,9 +549,14 @@ class SettingsWindow(QWidget):
         self.manager.update_monitor_preferences(monitor_id, hidden=hidden)
         self.monitors_updated.emit()
 
-    def _update_monitor_backend(self, monitor_id: str, kind) -> None:
-        if isinstance(kind, BackendKind):
-            self.manager.switch_backend(monitor_id, kind)
+    def _update_monitor_backend(self, monitor_id: str, kind_val) -> None:
+        if not kind_val:
+            return
+        try:
+            kind = kind_val if isinstance(kind_val, BackendKind) else BackendKind(str(kind_val))
+        except ValueError:
+            return
+        if self.manager.switch_backend(monitor_id, kind):
             self.monitors_updated.emit()
 
     def _on_rescan_monitors(self) -> None:
@@ -593,7 +599,7 @@ class SettingsWindow(QWidget):
         m_idx = self.ad_mode_combo.findData(ad.mode)
         if m_idx >= 0:
             self.ad_mode_combo.setCurrentIndex(m_idx)
-        self.ad_mode_combo.currentIndexChanged.connect(self._on_adaptive_mode_ui_toggled)
+        self.ad_mode_combo.currentIndexChanged.connect(self._on_adaptive_mode_changed)
         mode_grid.addWidget(self.ad_mode_combo, 0, 1)
         c1.addLayout(mode_grid)
 
@@ -648,90 +654,7 @@ class SettingsWindow(QWidget):
         c1.addLayout(act_row)
         layout.addWidget(c1_frame)
 
-        # Card 2: Personal Baseline & Dry/Wet Blend Ratio
-        self.blend_card = QFrame()
-        self.blend_card.setObjectName("Card")
-        cb_lay = QVBoxLayout(self.blend_card)
-        cb_lay.setContentsMargins(14, 12, 14, 12)
-        cb_lay.setSpacing(10)
-
-        tb = QLabel(L("个人基底数值与科学应用强度（干湿混合比）", "Personal Baseline & Scientific Blend Ratio (Dry/Wet Mix)"))
-        tb.setObjectName("SectionTitle")
-        cb_lay.addWidget(tb)
-
-        b_desc = QLabel(
-            L(
-                "不同显示器硬件发光强度差异很大。您可以先设定日常最舒适的基底亮度与基底护眼强度，"
-                "科学自适应将在基底值基础上按「干湿混合比」增减（0% = 保持基底，100% = 完全按科学模型输出）。",
-                "Monitor panels vary widely in peak luminance. Set your comfortable hardware baseline, then use the Dry/Wet Blend Ratio "
-                "to control how strongly the scientific model modulates around it (0% = baseline only, 100% = full scientific curve).",
-            )
-        )
-        b_desc.setObjectName("Muted")
-        b_desc.setWordWrap(True)
-        cb_lay.addWidget(b_desc)
-
-        base_grid = QGridLayout()
-        base_grid.setHorizontalSpacing(12)
-        base_grid.setVerticalSpacing(6)
-
-        self.ad_base_b = StepperSpinBox()
-        self.ad_base_b.setRange(5, 100)
-        self.ad_base_b.setSuffix("%")
-        self.ad_base_b.setValue(ad.base_brightness)
-
-        self.ad_base_ec = StepperSpinBox()
-        self.ad_base_ec.setRange(0, 100)
-        self.ad_base_ec.setSuffix("%")
-        self.ad_base_ec.setValue(ad.base_eye_care)
-
-        cap_btn = QPushButton(L("以当前屏幕设为基底", "Use Current Screen as Baseline"))
-        cap_btn.setToolTip(
-            L(
-                "读取当前所有屏幕的平均亮度与护眼强度，填入左侧基底输入框",
-                "Capture current average screen brightness and eye-care strength into baseline fields",
-            )
-        )
-        cap_btn.clicked.connect(self._capture_current_as_baseline)
-
-        base_grid.addWidget(QLabel(L("基底亮度", "Base Brightness")), 0, 0)
-        base_grid.addWidget(QLabel(L("基底护眼强度", "Base Eye Care")), 0, 1)
-        base_grid.addWidget(self.ad_base_b, 1, 0)
-        base_grid.addWidget(self.ad_base_ec, 1, 1)
-        base_grid.addWidget(cap_btn, 1, 2)
-        base_grid.setColumnStretch(3, 1)
-        cb_lay.addLayout(base_grid)
-
-        blend_row = QHBoxLayout()
-        blend_row.addWidget(QLabel(L("干湿混合比（应用强度）:", "Dry/Wet Blend Ratio:")))
-        self.ad_blend_slider = QSlider(Qt.Orientation.Horizontal)
-        self.ad_blend_slider.setRange(0, 100)
-        self.ad_blend_slider.setValue(ad.blend_ratio)
-        self.ad_blend_val_lbl = QLabel(f"{ad.blend_ratio}%")
-        self.ad_blend_val_lbl.setFixedWidth(44)
-        self.ad_blend_slider.valueChanged.connect(
-            lambda v: self.ad_blend_val_lbl.setText(f"{v}%")
-        )
-        blend_row.addWidget(self.ad_blend_slider, 1)
-        blend_row.addWidget(self.ad_blend_val_lbl)
-        cb_lay.addLayout(blend_row)
-
-        bp_row = QHBoxLayout()
-        bp_row.setSpacing(8)
-        for label, val in (
-            (L("仅基底 (0%)", "Baseline (0%)"), 0),
-            (L("轻柔微调 (40%)", "Subtle (40%)"), 40),
-            (L("均衡推荐 (75%)", "Balanced (75%)"), 75),
-            (L("完全科学 (100%)", "Full Sci (100%)"), 100),
-        ):
-            pbtn = QPushButton(label)
-            pbtn.clicked.connect(lambda _=False, v=val: self.ad_blend_slider.setValue(v))
-            bp_row.addWidget(pbtn)
-        bp_row.addStretch(1)
-        cb_lay.addLayout(bp_row)
-        layout.addWidget(self.blend_card)
-
-        # Card 3: City center coordinates, ambient light & circadian parameters
+        # Card 2: City center coordinates, ambient light, blend strength & circadian parameters
         self.sci_card = QFrame()
         self.sci_card.setObjectName("Card")
         c2 = QVBoxLayout(self.sci_card)
@@ -744,13 +667,27 @@ class SettingsWindow(QWidget):
 
         city_privacy_note = QLabel(
             L(
-                "仅根据您手动输入的城市名查询公开的城市中心坐标，用于计算当地日出日落与天气太阳辐射，绝不采集设备 GPS 或精确定位。",
-                "Looks up public city-center coordinates solely from the city name you enter (no device GPS or IP geolocation).",
+                "仅根据您手动输入的城市名查询公开的城市中心坐标（绝不采集设备定位）。如需校准不同显示器的硬件亮度基准，请在「显示器与校准」中调整各屏的平衡亮度映射曲线。",
+                "Looks up public city-center coordinates solely from your city name (no GPS/IP). To match different panels' hardware luminance, adjust each monitor's 3-point Balance Curve in Displays & Calibration.",
             )
         )
         city_privacy_note.setObjectName("Muted")
         city_privacy_note.setWordWrap(True)
         c2.addWidget(city_privacy_note)
+
+        blend_row = QHBoxLayout()
+        blend_row.addWidget(QLabel(L("科学调节幅度（混合强度）:", "Scientific Modulation Strength:")))
+        self.ad_blend_slider = QSlider(Qt.Orientation.Horizontal)
+        self.ad_blend_slider.setRange(0, 100)
+        self.ad_blend_slider.setValue(ad.blend_ratio)
+        self.ad_blend_val_lbl = QLabel(f"{ad.blend_ratio}%")
+        self.ad_blend_val_lbl.setFixedWidth(44)
+        self.ad_blend_slider.valueChanged.connect(
+            lambda v: self.ad_blend_val_lbl.setText(f"{v}%")
+        )
+        blend_row.addWidget(self.ad_blend_slider, 1)
+        blend_row.addWidget(self.ad_blend_val_lbl)
+        c2.addLayout(blend_row)
 
         loc_grid = QGridLayout()
         loc_grid.setHorizontalSpacing(10)
@@ -977,18 +914,10 @@ class SettingsWindow(QWidget):
         self.city_edit.setText(ad.city_name)
         self.lat_edit.setText(f"{ad.latitude:.4f}")
         self.lon_edit.setText(f"{ad.longitude:.4f}")
-        self.ad_base_b.setValue(ad.base_brightness)
-        self.ad_base_ec.setValue(ad.base_eye_care)
         self.ad_blend_slider.setValue(ad.blend_ratio)
         self.ad_blend_val_lbl.setText(f"{ad.blend_ratio}%")
         self.ad_ctrl_b_cb.setChecked(ad.control_brightness)
         self.ad_ctrl_ec_cb.setChecked(ad.control_eye_care)
-
-    def _capture_current_as_baseline(self) -> None:
-        cur_b = max(5, min(100, self.manager.average_brightness()))
-        cur_ec = max(0, min(100, self.manager.eye_care_strength))
-        self.ad_base_b.setValue(cur_b)
-        self.ad_base_ec.setValue(cur_ec)
 
     def _load_schedule_table(self, points: list[SchedulePoint]) -> None:
         self.sched_table.setRowCount(0)
@@ -1013,9 +942,19 @@ class SettingsWindow(QWidget):
 
     def _on_adaptive_mode_ui_toggled(self) -> None:
         mode = self.ad_mode_combo.currentData()
-        self.blend_card.setVisible(mode != "schedule")
         self.sci_card.setVisible(mode != "schedule")
         self.sched_card.setVisible(mode == "schedule")
+
+    def _on_adaptive_mode_changed(self) -> None:
+        self._on_adaptive_mode_ui_toggled()
+        new_mode = str(self.ad_mode_combo.currentData() or "manual")
+        if self.manager.config.adaptive.mode != new_mode:
+            self.manager.config.adaptive.mode = new_mode
+            self.manager.config_store.save()
+            if self.adaptive_scheduler is not None:
+                self.adaptive_scheduler.clear_manual_overrides()
+            self._refresh_adaptive_status()
+            self.adaptive_updated.emit()
 
     def _on_geocode_city(self) -> None:
         city = self.city_edit.text().strip()
@@ -1050,8 +989,6 @@ class SettingsWindow(QWidget):
         ad.mode = str(self.ad_mode_combo.currentData() or "manual")
         ad.control_brightness = self.ad_ctrl_b_cb.isChecked()
         ad.control_eye_care = self.ad_ctrl_ec_cb.isChecked()
-        ad.base_brightness = self.ad_base_b.value()
-        ad.base_eye_care = self.ad_base_ec.value()
         ad.blend_ratio = self.ad_blend_slider.value()
         ad.city_name = self.city_edit.text().strip() or L("北京", "Beijing")
         try:

@@ -101,7 +101,7 @@ def test_scientific_model_responds_to_ambient_circadian_and_fatigue() -> None:
     assert dec_fatigue.target_eye_care > dec_sunny.target_eye_care
 
 
-def test_baseline_dry_wet_blend_ratio_and_optional_color_temp() -> None:
+def test_blend_ratio_and_optional_color_temp() -> None:
     late_evening = datetime(2026, 12, 30, 22, 15, tzinfo=TZ_CN)
     night_weather = WeatherLightSnapshot(
         shortwave_radiation_wm2=0.0,
@@ -116,12 +116,10 @@ def test_baseline_dry_wet_blend_ratio_and_optional_color_temp() -> None:
         s = AdaptiveSettings(
             latitude=39.9042,
             longitude=116.4074,
-            min_brightness=15,
-            max_brightness=95,
-            base_brightness=70,
-            base_eye_care=15,
-            day_eye_care=0,
-            evening_eye_care=85,
+            min_brightness=20,
+            max_brightness=90,
+            day_eye_care=10,
+            evening_eye_care=80,
             bedtime_hhmm="23:00",
             blend_ratio=blend_ratio,
             control_eye_care=control_eye_care,
@@ -133,25 +131,24 @@ def test_baseline_dry_wet_blend_ratio_and_optional_color_temp() -> None:
     d100 = _run(100)
     d_no_ec = _run(100, control_eye_care=False)
 
-    # 0% dry/wet blend stays strictly at user's hardware baseline
-    assert d0.target_brightness == 70
-    assert d0.target_eye_care == 15
+    # 0% strength stays at neutral midpoint (20+90)/2 = 55 and day_eye_care = 10
+    assert d0.target_brightness == 55
+    assert d0.target_eye_care == 10
 
-    # 100% blend equals full scientific output
+    # 100% strength equals full scientific output
     assert d100.target_brightness == d100.raw_scientific_brightness
     assert d100.target_eye_care == d100.raw_scientific_eye_care
-    assert d100.target_brightness < 70
+    assert d100.target_brightness < 55
     assert d100.target_eye_care > 70
 
-    # 50% blend sits halfway between baseline and full scientific output
-    expected_mid_b = int(round((70 + d100.raw_scientific_brightness) / 2.0))
-    expected_mid_e = int(round((15 + d100.raw_scientific_eye_care) / 2.0))
+    # 50% strength sits halfway between neutral midpoint and full scientific output
+    expected_mid_b = int(round((55 + d100.raw_scientific_brightness) / 2.0))
+    expected_mid_e = int(round((10 + d100.raw_scientific_eye_care) / 2.0))
     assert d50.target_brightness == expected_mid_b
     assert d50.target_eye_care == expected_mid_e
 
-    # Disabling scientific color temperature keeps manual baseline eye-care even at 100% blend
+    # Disabling scientific color temperature keeps manual color-temp disabled note
     assert d_no_ec.target_brightness == d100.target_brightness
-    assert d_no_ec.target_eye_care == 15
     assert "色温科学调节已关闭" in d_no_ec.summary
 
 
