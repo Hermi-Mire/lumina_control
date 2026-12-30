@@ -129,8 +129,15 @@ def test_gamma_self_heal_and_coalesced_state_write(tmp_path: Path) -> None:
     assert mock_gamma.write_count == before_writes
     assert mgr.get_monitor(mid).color_temp_k == 3460
 
-    # Verify self-heal invokes verify_and_heal with exact calibrated brightness & kelvin
+    # Verify self-heal invokes verify_and_heal with exact calibrated brightness & kelvin when settled
     healed = mgr.verify_and_heal_gamma()
     assert healed == 1
     assert mock_gamma.healed_calls[-1] == (r"\\.\DISPLAY1", 60.0, 4600)
+
+    # While a slow adaptive glide is in progress, verify_and_heal_gamma MUST skip to prevent flashing!
+    mgr._transition.set_target(mid, 30.0, is_hardware=False, tau_override=3.5, max_rate_per_sec=1.2)
+    assert mgr._transition.is_monitor_transitioning(mid) is True
+    prev_len = len(mock_gamma.healed_calls)
+    assert mgr.verify_and_heal_gamma() == 0
+    assert len(mock_gamma.healed_calls) == prev_len
     mgr.shutdown()

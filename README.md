@@ -9,7 +9,7 @@
   <img alt="Platform" src="https://img.shields.io/badge/Platform-Windows%2010%2F11-0078D6?logo=windows"/>
   <img alt="Python" src="https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white"/>
   <img alt="GUI" src="https://img.shields.io/badge/GUI-PySide6-41CD52?logo=qt&logoColor=white"/>
-  <img alt="Version" src="https://img.shields.io/badge/Version-0.8.0-4E9CFF"/>
+  <img alt="Version" src="https://img.shields.io/badge/Version-0.8.1-4E9CFF"/>
   <img alt="License" src="https://img.shields.io/badge/License-MIT-green"/>
 </p>
 

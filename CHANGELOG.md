@@ -1,6 +1,15 @@
 # 开发日志 (Changelog)
 
-本项目遵循 [Semantic Versioning](https://semver.org/) 规范，记录 Lumina Control 从多显卡硬件排障原型到 v0.8.0 的全部演进历程。
+本项目遵循 [Semantic Versioning](https://semver.org/) 规范，记录 Lumina Control 从多显卡硬件排障原型到 v0.8.1 的全部演进历程。
+
+---
+
+## [0.8.1] - 2026-12-30
+
+### 修复 (Fixed)
+- **修复刚启动自动调光慢速滑移期间每 12 秒偶发屏闪（忽明忽暗）的问题**：
+  - `SmoothTransitionEngine` 新增 `is_monitor_transitioning(monitor_id)` 状态查询。
+  - `DisplayManager.verify_and_heal_gamma()` 在显示器亮度或护眼色温正在进行无感缓动滑移时自动跳过自愈检查，彻底避免自愈守护与慢速缓动线程互相抢写导致的 12 秒周期闪烁；待滑移稳定后再恢复静默守护。
 
 ---
 

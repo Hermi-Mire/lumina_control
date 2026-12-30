@@ -1,4 +1,4 @@
-# Lumina Control v0.8.0 Release Notes
+# Lumina Control v0.8.1 Release Notes
 
 **Lumina Control** 是一款面向 Windows 的跨显卡多显示器亮度与科学护眼控制中心。它专为解决**多显卡异构环境（例如 Intel 核显 + 老款 AMD/NVIDIA 独显、部分转接线或不支持 DDC/CI 的显示器）无法在单一面板中统一丝滑调光与护眼**的痛点而生。
 

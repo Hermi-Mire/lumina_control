@@ -641,6 +641,9 @@ class DisplayManager:
         for mon in mons:
             if BackendKind.GAMMA not in mon.available_backends:
                 continue
+            # Never fight an active smooth/imperceptible brightness or eye-care glide
+            if self._transition.is_monitor_transitioning(mon.monitor_id):
+                continue
             exp_b = (
                 mon.calibration.map_input_to_output(mon.brightness)
                 if mon.active_backend == BackendKind.GAMMA

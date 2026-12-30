@@ -183,6 +183,17 @@ class SmoothTransitionEngine:
     def _has_active_tracks(self) -> bool:
         return any(not t.settled for t in self._tracks.values())
 
+    def is_monitor_transitioning(self, monitor_id: str) -> bool:
+        """Return True if either brightness or eye-care track for this monitor is actively gliding."""
+        ec_id = f"__eye_care__:{monitor_id}"
+        with self._cond:
+            t_b = self._tracks.get(monitor_id)
+            t_e = self._tracks.get(ec_id)
+            return bool(
+                (t_b is not None and not t_b.settled)
+                or (t_e is not None and not t_e.settled)
+            )
+
     def _loop(self) -> None:
         prev_tick = time.monotonic()
         while not self._stop_event.is_set():
