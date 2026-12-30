@@ -12,6 +12,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..i18n import L
+
 OSD_STYLESHEET = """
 QWidget#OsdContainer {
     background-color: rgba(28, 30, 36, 232);
@@ -81,7 +83,7 @@ class BrightnessOsd(QWidget):
 
         center = QVBoxLayout()
         center.setSpacing(4)
-        self.title_label = QLabel("所有显示器")
+        self.title_label = QLabel(L("所有显示器", "All Displays"))
         self.title_label.setObjectName("OsdTitle")
         center.addWidget(self.title_label)
 
@@ -106,9 +108,9 @@ class BrightnessOsd(QWidget):
         self._anim.setDuration(180)
         self._anim.finished.connect(self._on_anim_finished)
 
-    def show_level(self, percent: int, title: str = "所有显示器") -> None:
+    def show_level(self, percent: int, title: str | None = None) -> None:
         clamped = max(0, min(100, int(round(percent))))
-        self.title_label.setText(title)
+        self.title_label.setText(title if title is not None else L("所有显示器", "All Displays"))
         self.bar.setValue(clamped)
         self.value_label.setText(f"{clamped}%")
 

@@ -16,18 +16,33 @@ from typing import Callable, Dict, Optional
 ApplyCallback = Callable[[str, float], bool]
 
 
-def step_exponential_ease(current: float, target: float, dt: float, tau: float) -> float:
+def step_exponential_ease(
+    current: float,
+    target: float,
+    dt: float,
+    tau: float,
+    *,
+    max_rate_per_sec: Optional[float] = None,
+    epsilon: float = 0.12,
+) -> float:
     """Advance `current` toward `target` using C1-continuous exponential ease-out.
 
-    - Large delta => fast initial catch-up (high responsiveness / follow-through).
+    - Large delta => fast initial catch-up when `max_rate_per_sec` is None (interactive drag).
+    - When `max_rate_per_sec` is set (adaptive auto mode), caps slew rate so luminance/color
+      glides below human noticeable step thresholds (imperceptible transition).
     - Small delta => smooth deceleration into `target` (zero abrupt steps).
     """
     diff = target - current
-    if abs(diff) <= 0.12 or tau <= 1e-4 or dt <= 0.0:
+    if abs(diff) <= epsilon or tau <= 1e-4 or dt <= 0.0:
         return target
     alpha = 1.0 - math.exp(-dt / tau)
-    nxt = current + diff * alpha
-    if abs(target - nxt) <= 0.12:
+    step = diff * alpha
+    if max_rate_per_sec is not None and max_rate_per_sec > 0.0:
+        max_step = max_rate_per_sec * dt
+        if abs(step) > max_step:
+            step = math.copysign(max_step, step)
+    nxt = current + step
+    if abs(target - nxt) <= epsilon:
         return target
     return nxt
 
@@ -40,6 +55,9 @@ class _TrackState:
     last_sent: Optional[float] = None
     last_write_ts: float = 0.0
     settled: bool = True
+    tau_override: Optional[float] = None
+    max_rate_per_sec: Optional[float] = None
+    epsilon: float = 0.12
 
 
 class SmoothTransitionEngine:
@@ -115,8 +133,12 @@ class SmoothTransitionEngine:
         *,
         is_hardware: bool,
         instant: bool = False,
+        tau_override: Optional[float] = None,
+        max_rate_per_sec: Optional[float] = None,
+        epsilon: Optional[float] = None,
     ) -> None:
         target = max(0.0, min(100.0, float(target_output)))
+        eps = float(epsilon) if epsilon is not None else (0.04 if max_rate_per_sec else 0.12)
         with self._cond:
             track = self._tracks.get(monitor_id)
             if track is None:
@@ -128,6 +150,20 @@ class SmoothTransitionEngine:
                 )
                 self._tracks[monitor_id] = track
             track.is_hardware = is_hardware
+            track.tau_override = tau_override
+            track.max_rate_per_sec = max_rate_per_sec
+            track.epsilon = eps
+
+            # Avoid waking worker unnecessarily when already settled at the exact target
+            if (
+                not instant
+                and track.settled
+                and track.last_sent is not None
+                and abs(track.current - target) <= eps
+            ):
+                track.target = target
+                return
+
             track.target = target
             if instant or not self.enabled or self._worker is None:
                 track.current = target
@@ -167,14 +203,24 @@ class SmoothTransitionEngine:
                         continue
 
                     if self.enabled:
+                        eff_tau = (
+                            track.tau_override
+                            if track.tau_override is not None
+                            else self.time_constant_sec
+                        )
                         nxt = step_exponential_ease(
-                            track.current, track.target, dt, self.time_constant_sec
+                            track.current,
+                            track.target,
+                            dt,
+                            eff_tau,
+                            max_rate_per_sec=track.max_rate_per_sec,
+                            epsilon=track.epsilon,
                         )
                     else:
                         nxt = track.target
 
                     track.current = nxt
-                    reached = abs(track.target - nxt) <= 0.12
+                    reached = abs(track.target - nxt) <= track.epsilon
 
                     if track.is_hardware:
                         target_int = int(round(track.target))
@@ -198,11 +244,12 @@ class SmoothTransitionEngine:
                             track.last_write_ts = now
                             writes.append((mid, float(nxt_int)))
                     else:
-                        # Software Gamma / Overlay supports floating-point precision (~33Hz capped)
+                        # Software Gamma / Overlay supports fine floating-point precision (~33Hz capped)
                         elapsed = now - track.last_write_ts
+                        sw_delta_min = 0.035 if track.max_rate_per_sec else 0.08
                         should_write = (
                             track.last_sent is None
-                            or (abs(nxt - track.last_sent) >= 0.08 and elapsed >= self.SW_MIN_INTERVAL)
+                            or (abs(nxt - track.last_sent) >= sw_delta_min and elapsed >= self.SW_MIN_INTERVAL)
                             or reached
                         )
                         if reached:

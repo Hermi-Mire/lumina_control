@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from ..i18n import L
 from .base import EventEmitter, InputProvider
 
 
@@ -15,8 +16,17 @@ class ExternalPeripheralStub(InputProvider):
     """
 
     provider_id = "external_peripherals_stub"
-    display_name = "外设旋钮扩展接口（预留）"
-    description = "已预留 InputProvider 插件接口，支持后续通过 PR 接入 USB HID 旋钮、键盘多媒体旋钮或 MIDI 控制器"
+
+    @property
+    def display_name(self) -> str:
+        return L("外设旋钮扩展接口（预留）", "External Knob / HID Interface (Reserved)")
+
+    @property
+    def description(self) -> str:
+        return L(
+            "已预留 InputProvider 插件接口，支持后续通过 PR 接入 USB HID 旋钮、键盘多媒体旋钮或 MIDI 控制器",
+            "Reserved InputProvider plugin interface for USB HID dials, media knobs, or MIDI controllers via PR",
+        )
 
     def __init__(self) -> None:
         self._running = False

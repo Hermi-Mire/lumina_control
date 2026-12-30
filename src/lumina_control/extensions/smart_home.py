@@ -16,6 +16,8 @@ from abc import ABC, abstractmethod
 from dataclasses import asdict, dataclass
 from typing import Optional
 
+from ..i18n import L
+
 _logger = logging.getLogger(__name__)
 
 
@@ -49,11 +51,22 @@ class WebhookSmartHomeProvider(SmartHomeProvider):
     """Built-in lightweight HTTP Webhook bridge (compatible with Home Assistant / Mi / HomeKit bridges)."""
 
     provider_id = "smart_home_webhook"
-    display_name = "智能家居 Webhook 联动（预留 / Home Assistant 兼容）"
-    description = (
-        "已预留 SmartHomeProvider 插件接口，可通过 Webhook 桥接 Home Assistant、"
-        "米家屏幕挂灯、Apple HomeKit 与华为智慧生活场景"
-    )
+
+    @property
+    def display_name(self) -> str:
+        return L(
+            "智能家居 Webhook 联动（预留 / Home Assistant 兼容）",
+            "Smart Home Webhook Bridge (Reserved / Home Assistant)",
+        )
+
+    @property
+    def description(self) -> str:
+        return L(
+            "已预留 SmartHomeProvider 插件接口，可通过 Webhook 桥接 Home Assistant、"
+            "米家屏幕挂灯、Apple HomeKit 与华为智慧生活场景",
+            "Reserved SmartHomeProvider plugin interface for syncing with Home Assistant, "
+            "Mi Home, Apple HomeKit, and Huawei Smart Life",
+        )
 
     def __init__(self, webhook_url: str = "", timeout_sec: float = 3.0) -> None:
         self.webhook_url = webhook_url.strip()

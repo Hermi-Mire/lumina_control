@@ -27,6 +27,7 @@ from datetime import datetime
 from typing import Callable, List, Optional
 
 from ..config import AdaptiveSettings, SchedulePoint
+from ..i18n import L
 from .solar import (
     SolarState,
     compute_solar_state,
@@ -196,19 +197,22 @@ def evaluate_scientific_model(
         indoor_lux = float(sensor_lux)
         ghi = weather.shortwave_radiation_wm2 if weather else solar.estimated_clear_sky_ghi
         cloud = weather.cloud_cover_pct if weather else None
-        source = "硬件光照传感器"
+        source = L("硬件光照传感器", "Hardware ALS")
     elif weather is not None and settings.use_open_meteo:
         ghi = weather.shortwave_radiation_wm2
         cloud = weather.cloud_cover_pct
         outdoor_lux = weather.estimated_outdoor_lux
         indoor_lux = settings.indoor_base_lux + outdoor_lux * room_k
-        source = f"Open-Meteo 实时气象（云量 {cloud:.0f}%）"
+        source = L(
+            f"Open-Meteo 实时气象（云量 {cloud:.0f}%）",
+            f"Open-Meteo Live Weather (Cloud {cloud:.0f}%)",
+        )
     else:
         ghi = solar.estimated_clear_sky_ghi
         cloud = None
         outdoor_lux = ghi * DAYLIGHT_LUMINOUS_EFFICACY_LM_PER_W
         indoor_lux = settings.indoor_base_lux + outdoor_lux * room_k
-        source = "离线 NOAA 天文模型"
+        source = L("离线 NOAA 天文模型", "Offline NOAA Solar Model")
 
     # 2. Silverstein power function (L = L_min + (L_max - L_min) * (E / E_ref)^c)
     norm_e = max(0.0, min(1.0, indoor_lux / ISO_OFFICE_REF_LUX))
@@ -263,15 +267,25 @@ def evaluate_scientific_model(
     sr_str = format_minutes_hhmm(sunrise_min)
     ss_str = format_minutes_hhmm(sunset_min)
     ec_summary = (
-        f"护眼 {final_eye_care}% ({final_kelvin}K, 基底 {settings.base_eye_care}%→科学 {raw_sci_eye_care}%)"
+        L(
+            f"护眼 {final_eye_care}% ({final_kelvin}K, 基底 {settings.base_eye_care}%→科学 {raw_sci_eye_care}%)",
+            f"Eye Care {final_eye_care}% ({final_kelvin}K, Base {settings.base_eye_care}%→Sci {raw_sci_eye_care}%)",
+        )
         if settings.control_eye_care
-        else f"色温科学调节已关闭（保持手动）"
+        else L(
+            "色温科学调节已关闭（保持手动）",
+            "Scientific color-temp sync disabled (keeping manual warmth)",
+        )
     )
-    summary = (
+    summary = L(
         f"来源: {source} | 估算室内照度 {indoor_lux:.0f} lx (太阳辐射 {ghi:.0f} W/m²)\n"
         f"日出 {sr_str} · 日落 {ss_str} | 节律夜间权重 {evening_factor*100:.0f}% | 连续用眼 {active_usage_minutes:.0f} 分钟\n"
         f"亮度: 基底 {settings.base_brightness}% → 科学参考 {raw_sci_brightness}% → 干湿混合({blend_pct}%) = {final_brightness}%\n"
-        f"{ec_summary}"
+        f"{ec_summary}",
+        f"Source: {source} | Est. Indoor {indoor_lux:.0f} lx (Solar {ghi:.0f} W/m²)\n"
+        f"Sunrise {sr_str} · Sunset {ss_str} | Circadian Evening {evening_factor*100:.0f}% | Screen Time {active_usage_minutes:.0f} min\n"
+        f"Brightness: Base {settings.base_brightness}% → Sci {raw_sci_brightness}% → Blend({blend_pct}%) = {final_brightness}%\n"
+        f"{ec_summary}",
     )
 
     return AdaptiveDecision(
@@ -397,10 +411,12 @@ class AdaptiveScheduler:
                 circadian_evening_factor=0.0,
                 active_usage_minutes=usage_mins,
                 fatigue_dim_delta=0,
-                light_source="自定义时间计划",
-                summary=(
+                light_source=L("自定义时间计划", "Custom Schedule"),
+                summary=L(
                     f"模式: 自定义时间计划（平滑插值）| 连续用眼 {usage_mins:.0f} 分钟\n"
-                    f"当前目标: 亮度 {b}% · 护眼强度 {e}% ({kelvin}K)"
+                    f"当前目标: 亮度 {b}% · 护眼强度 {e}% ({kelvin}K)",
+                    f"Mode: Custom Schedule (Cosine Interpolation) | Screen Time {usage_mins:.0f} min\n"
+                    f"Target: Brightness {b}% · Eye Care {e}% ({kelvin}K)",
                 ),
             )
         else:

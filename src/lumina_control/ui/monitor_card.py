@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
+from ..i18n import L
 from ..models import MonitorInfo
 
 
@@ -56,8 +57,8 @@ class MonitorCard(QFrame):
         self.setProperty("selected", False)
         self.setToolTip(
             f"{monitor.display_name}\n"
-            f"显卡: {monitor.gpu_name}\n"
-            f"控制模式: {monitor.active_backend.label}"
+            f"{L('显卡', 'GPU')}: {monitor.gpu_name}\n"
+            f"{L('控制模式', 'Control Mode')}: {monitor.active_backend.label}"
         )
 
         root = QVBoxLayout(self)

@@ -9,7 +9,7 @@
   <img alt="Platform" src="https://img.shields.io/badge/Platform-Windows%2010%2F11-0078D6?logo=windows"/>
   <img alt="Python" src="https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white"/>
   <img alt="GUI" src="https://img.shields.io/badge/GUI-PySide6-41CD52?logo=qt&logoColor=white"/>
-  <img alt="Version" src="https://img.shields.io/badge/Version-0.6.0-4E9CFF"/>
+  <img alt="Version" src="https://img.shields.io/badge/Version-0.7.0-4E9CFF"/>
   <img alt="License" src="https://img.shields.io/badge/License-MIT-green"/>
 </p>
 
@@ -22,7 +22,8 @@
 **Lumina Control** 为每块显示器自动匹配最优通道，并针对多显卡稳定性与人眼舒适度深度打磨：
 
 - **单面板跨显卡统一控制**：同时管理笔记本内屏（WMI）、支持硬件背光的显示器（DDC/CI）、以及 DDC/CI 受限的副屏（独立每屏 Gamma LUT / 遮罩软调光）。
-- **丝滑非线性过渡**：采用指数缓出（Ease-Out）曲线，拖动瞬间跟手、接近目标柔和收尾，彻底告别生硬嵌顿与闪烁。
+- **丝滑双速非线性过渡**：手动操作采用 120ms 指数缓出（Ease-Out）保持跟手；科学自适应/计划调光自动切换为 **无感超慢缓动（默认 1.2%/秒，可调）**，注视屏幕时彻底消除亮度阶梯跳变感。
+- **中英文双语界面**：默认简体中文，支持在「设置 → 平滑与通用」中一键实时切换为 English（免重启）。
 - **权威论文驱动的科学调光**：综合室外光照（Open-Meteo 免费全球气象 + 离线 NOAA 天文回退）、昼夜节律与连续用屏时长，并通过 **个人基底 + 干湿混合比** 完美适配不同亮度的硬件面板。
 - **跨显卡分屏护眼色温**：无论是 DDC/CI 屏还是 Gamma 屏，均可全局或**分屏独立**调节 6500K–2700K 护眼暖色，支持一键暂停与退出自动还原。
 - **极简隐私与零依赖绿色版**：不读取设备 GPS 或精确位置，仅按用户输入的城市名查询公开城市中心坐标；支持一键打包便携 `.exe` 绿色版（约 29 MB zip）。

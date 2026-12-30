@@ -9,6 +9,7 @@ from ctypes import wintypes
 from typing import Callable, Optional, Tuple
 
 from ..config import HotkeySettings
+from ..i18n import L
 from .base import EventEmitter, InputEvent, InputEventKind, InputProvider
 
 _logger = logging.getLogger(__name__)
@@ -39,8 +40,17 @@ class WinTrayWheelProvider(InputProvider):
     """Scroll directly over the system tray icon to adjust brightness without opening the panel."""
 
     provider_id = "win_tray_wheel"
-    display_name = "托盘图标鼠标滚轮"
-    description = "将鼠标悬停在右下角托盘图标上滚动滚轮，即可直接无级调节屏幕亮度"
+
+    @property
+    def display_name(self) -> str:
+        return L("托盘图标鼠标滚轮", "System Tray Scroll Wheel")
+
+    @property
+    def description(self) -> str:
+        return L(
+            "将鼠标悬停在右下角托盘图标上滚动滚轮，即可直接无级调节屏幕亮度",
+            "Hover over the taskbar tray icon and scroll the mouse wheel for instant dimming",
+        )
 
     def __init__(self, settings: HotkeySettings, rect_provider: TrayRectProvider) -> None:
         self._settings = settings

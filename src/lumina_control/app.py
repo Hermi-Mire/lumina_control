@@ -11,6 +11,7 @@ import sys
 from pathlib import Path
 
 from .controller import DisplayManager
+from .i18n import L, set_language
 from .logging_setup import get_log_file_path, install_qt_message_handler, setup_logging
 
 _logger = logging.getLogger(__name__)
@@ -103,6 +104,7 @@ def run_gui(start_hidden: bool = False) -> int:
 
     overlay_manager = QtOverlayManager()
     manager = DisplayManager(overlay_hook=overlay_manager.handle_brightness)
+    set_language(manager.config.language)
     manager.refresh()
     export_diagnose_report(manager)
 
@@ -168,7 +170,11 @@ def run_gui(start_hidden: bool = False) -> int:
         if manager.config.hotkeys.show_osd and source in ("hotkey", "tray_wheel", "usb_knob"):
             avg = manager.average_brightness()
             mons = manager.list_monitors(include_hidden=False)
-            title = mons[0].display_name if len(mons) == 1 else f"全部显示器 ({len(mons)}台)"
+            title = (
+                mons[0].display_name
+                if len(mons) == 1
+                else L(f"全部显示器 ({len(mons)}台)", f"All Displays ({len(mons)})")
+            )
             osd.show_level(avg, title=title)
 
     def _on_external_eyecare(strength: int, paused: bool, _source: str) -> None:
@@ -187,8 +193,11 @@ def run_gui(start_hidden: bool = False) -> int:
 
     def _on_break_reminder(minutes: int) -> None:
         tray.showMessage(
-            "Lumina Control · 20-20-20 护眼提醒",
-            f"您已连续使用屏幕 {minutes} 分钟，建议远眺 6 米外景物 20 秒放松睫状肌。",
+            L("Lumina Control · 20-20-20 护眼提醒", "Lumina Control · 20-20-20 Eye Break"),
+            L(
+                f"您已连续使用屏幕 {minutes} 分钟，建议远眺 6 米外景物 20 秒放松睫状肌。",
+                f"You have used your screen continuously for {minutes} min. Look 20 ft (6 m) away for 20 seconds to relax your eyes.",
+            ),
             QSystemTrayIcon.MessageIcon.Information,
             8000,
         )
@@ -236,6 +245,12 @@ def run_gui(start_hidden: bool = False) -> int:
     settings_win.adaptive_updated.connect(
         lambda: panel.update_auto_badge(adaptive_scheduler.override_remaining_minutes())
     )
+
+    def _on_language_changed(_lang: str) -> None:
+        panel.retranslate_ui()
+        tray.retranslate_ui()
+
+    settings_win.language_changed.connect(_on_language_changed)
 
     def _open_settings() -> None:
         panel.hide()
@@ -291,7 +306,9 @@ def create_first_run_city_dialog(manager: DisplayManager, adaptive_scheduler):
     from .ui.branding import create_app_icon
 
     dlg = QDialog()
-    dlg.setWindowTitle("欢迎使用 Lumina Control · 首次城市设置")
+    dlg.setWindowTitle(
+        L("欢迎使用 Lumina Control · 首次城市设置", "Welcome to Lumina Control · City Setup")
+    )
     dlg.setWindowIcon(create_app_icon())
     dlg.setFixedWidth(440)
     dlg.setStyleSheet(
@@ -335,20 +352,26 @@ def create_first_run_city_dialog(manager: DisplayManager, adaptive_scheduler):
     lay.setContentsMargins(20, 18, 20, 18)
     lay.setSpacing(12)
 
-    title = QLabel("设置您所在的城市（可选）")
+    title = QLabel(L("设置您所在的城市（可选）", "Set Your City (Optional)"))
     title.setObjectName("Title")
     lay.addWidget(title)
 
     desc = QLabel(
-        "输入城市名称后，软件仅查询公开的城市中心经纬度，用于计算当地日出日落时间与天气光照参考"
-        "（绝不读取设备定位或 IP 地址）。\n您也可以直接跳过，随时在「设置 → 自动调光与护眼」中修改。"
+        L(
+            "输入城市名称后，软件仅查询公开的城市中心经纬度，用于计算当地日出日落时间与天气光照参考"
+            "（绝不读取设备定位或 IP 地址）。\n您也可以直接跳过，随时在「设置 → 自动调光与护眼」中修改。",
+            "Enter your city name to look up public city-center coordinates for local sunrise/sunset and solar weather "
+            "(no device GPS or IP tracking).\nYou can skip now and change it anytime in Settings → Adaptive & Eye Care.",
+        )
     )
     desc.setObjectName("Desc")
     desc.setWordWrap(True)
     lay.addWidget(desc)
 
     city_input = QLineEdit()
-    city_input.setPlaceholderText("例如：北京 / 上海 / 深圳 / Sydney / Tokyo")
+    city_input.setPlaceholderText(
+        L("例如：北京 / 上海 / 深圳 / Sydney / Tokyo", "e.g. Beijing / Shanghai / Sydney / New York")
+    )
     lay.addWidget(city_input)
 
     status_lbl = QLabel("")
@@ -358,8 +381,8 @@ def create_first_run_city_dialog(manager: DisplayManager, adaptive_scheduler):
 
     btn_row = QHBoxLayout()
     btn_row.setSpacing(8)
-    skip_btn = QPushButton("暂不设置（跳过）")
-    save_btn = QPushButton("查询并保存")
+    skip_btn = QPushButton(L("暂不设置（跳过）", "Skip for Now"))
+    save_btn = QPushButton(L("查询并保存", "Search & Save"))
     save_btn.setObjectName("Primary")
     save_btn.setDefault(True)
     btn_row.addStretch(1)
@@ -375,9 +398,13 @@ def create_first_run_city_dialog(manager: DisplayManager, adaptive_scheduler):
     def _on_save() -> None:
         city = city_input.text().strip()
         if not city:
-            status_lbl.setText("请输入城市名称，或点击「暂不设置（跳过）」。")
+            status_lbl.setText(
+                L("请输入城市名称，或点击「暂不设置（跳过）」。", "Please enter a city name, or click Skip.")
+            )
             return
-        status_lbl.setText(f"正在查询「{city}」城市中心坐标…")
+        status_lbl.setText(
+            L(f"正在查询「{city}」城市中心坐标…", f"Looking up city-center coordinates for '{city}'...")
+        )
         save_btn.setEnabled(False)
         from PySide6.QtWidgets import QApplication
 
@@ -386,7 +413,10 @@ def create_first_run_city_dialog(manager: DisplayManager, adaptive_scheduler):
         save_btn.setEnabled(True)
         if res is None:
             status_lbl.setText(
-                f"未能查到「{city}」，请检查网络、尝试英文名（如 Beijing / Sydney），或先点击跳过。"
+                L(
+                    f"未能查到「{city}」，请检查网络、尝试英文名（如 Beijing / Sydney），或先点击跳过。",
+                    f"Could not find '{city}'. Check network, try an English city name, or click Skip.",
+                )
             )
             return
         label, lat, lon = res

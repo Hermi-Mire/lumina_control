@@ -9,6 +9,7 @@ from PySide6.QtCore import QTimer, Signal
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
+from ..i18n import L
 from .branding import create_tray_icon
 from .panel import ControlPanel
 
@@ -23,34 +24,33 @@ class LuminaTrayIcon(QSystemTrayIcon):
     def __init__(self, panel: ControlPanel, parent=None) -> None:
         super().__init__(create_tray_icon(), parent)
         self.panel = panel
-        self.setToolTip("Lumina Control · 悬停滚轮或点击调节亮度")
-
         self._cached_phys_rect: Optional[Tuple[int, int, int, int]] = None
         self._logged_rect = False
 
         menu = QMenu()
-        open_act = QAction("打开亮度面板", menu)
-        open_act.triggered.connect(self.panel.show_near_tray)
-        menu.addAction(open_act)
+        self._open_act = QAction("", menu)
+        self._open_act.triggered.connect(self.panel.show_near_tray)
+        menu.addAction(self._open_act)
 
-        settings_act = QAction("设置...", menu)
-        settings_act.triggered.connect(self.open_settings_requested.emit)
-        menu.addAction(settings_act)
+        self._settings_act = QAction("", menu)
+        self._settings_act.triggered.connect(self.open_settings_requested.emit)
+        menu.addAction(self._settings_act)
 
-        reset_act = QAction("全部恢复 100%", menu)
-        reset_act.triggered.connect(self._reset_all)
-        menu.addAction(reset_act)
+        self._reset_act = QAction("", menu)
+        self._reset_act.triggered.connect(self._reset_all)
+        menu.addAction(self._reset_act)
 
-        logs_act = QAction("打开日志目录", menu)
-        logs_act.triggered.connect(self._open_logs)
-        menu.addAction(logs_act)
+        self._logs_act = QAction("", menu)
+        self._logs_act.triggered.connect(self._open_logs)
+        menu.addAction(self._logs_act)
 
         menu.addSeparator()
-        quit_act = QAction("退出（自动恢复软调光）", menu)
-        quit_act.triggered.connect(QApplication.quit)
-        menu.addAction(quit_act)
+        self._quit_act = QAction("", menu)
+        self._quit_act.triggered.connect(QApplication.quit)
+        menu.addAction(self._quit_act)
 
         self.setContextMenu(menu)
+        self.retranslate_ui()
         self.activated.connect(self._on_activated)
 
         # Periodically refresh tray icon rect on the GUI main thread (never touch QSystemTrayIcon from hook thread)
@@ -58,6 +58,19 @@ class LuminaTrayIcon(QSystemTrayIcon):
         self._rect_timer.setInterval(400)
         self._rect_timer.timeout.connect(self._refresh_cached_rect)
         self._rect_timer.start()
+
+    def retranslate_ui(self) -> None:
+        self.setToolTip(
+            L(
+                "Lumina Control · 悬停滚轮或点击调节亮度",
+                "Lumina Control · Hover & scroll or click to adjust brightness",
+            )
+        )
+        self._open_act.setText(L("打开亮度面板", "Open Brightness Panel"))
+        self._settings_act.setText(L("设置...", "Settings..."))
+        self._reset_act.setText(L("全部恢复 100%", "Reset All to 100%"))
+        self._logs_act.setText(L("打开日志目录", "Open Log Folder"))
+        self._quit_act.setText(L("退出（自动恢复软调光）", "Quit (Restore Software Dimmers)"))
 
     def _refresh_cached_rect(self) -> None:
         geo = self.geometry()

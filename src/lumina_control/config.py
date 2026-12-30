@@ -82,6 +82,8 @@ class TransitionSettings:
     enabled: bool = True
     time_constant_sec: float = 0.12
     ddc_interval_ms: int = 38
+    # Max slew rate (%/sec) during automatic/scientific adjustments so changes feel imperceptible
+    adaptive_fade_rate: float = 1.2
 
 
 @dataclass
@@ -166,6 +168,7 @@ class EyeCareSettings:
 class AppConfig:
     """Top-level persistent application configuration."""
 
+    language: str = "zh_CN"  # "zh_CN" (default) | "en_US"
     linked_sync: bool = True
     pin_panel: bool = False
     transition: TransitionSettings = field(default_factory=TransitionSettings)
@@ -187,6 +190,8 @@ class AppConfig:
         cfg = cls()
         if not isinstance(data, dict):
             return cfg
+        raw_lang = str(data.get("language", "zh_CN")).strip()
+        cfg.language = "en_US" if raw_lang.lower().startswith("en") else "zh_CN"
         cfg.linked_sync = bool(data.get("linked_sync", True))
         cfg.pin_panel = bool(data.get("pin_panel", False))
 
@@ -196,6 +201,7 @@ class AppConfig:
                 enabled=bool(tr.get("enabled", True)),
                 time_constant_sec=max(0.02, min(0.5, float(tr.get("time_constant_sec", 0.12)))),
                 ddc_interval_ms=max(15, min(200, int(tr.get("ddc_interval_ms", 38)))),
+                adaptive_fade_rate=max(0.3, min(15.0, float(tr.get("adaptive_fade_rate", 1.2)))),
             )
 
         hk = data.get("hotkeys") or {}

@@ -9,6 +9,7 @@ from ctypes import wintypes
 from typing import Dict, List, Optional, Tuple
 
 from ..config import HotkeySettings
+from ..i18n import L
 from .base import EventEmitter, InputEvent, InputEventKind, InputProvider
 
 _logger = logging.getLogger(__name__)
@@ -93,8 +94,17 @@ class WinHotkeyProvider(InputProvider):
     """Global keyboard shortcut listener supporting hold-to-repeat stepless dimming."""
 
     provider_id = "win_hotkeys"
-    display_name = "Windows 全局快捷键"
-    description = "通过系统原生 RegisterHotKey 实现全局亮度增减与面板呼出，支持长按连续调节"
+
+    @property
+    def display_name(self) -> str:
+        return L("Windows 全局快捷键", "Windows Global Hotkeys")
+
+    @property
+    def description(self) -> str:
+        return L(
+            "通过系统原生 RegisterHotKey 实现全局亮度增减与面板呼出，支持长按连续调节",
+            "Native Win32 RegisterHotKey shortcuts for stepless hold-to-repeat dimming and panel toggle",
+        )
 
     def __init__(self, settings: HotkeySettings) -> None:
         self._settings = settings
@@ -152,16 +162,18 @@ class WinHotkeyProvider(InputProvider):
         self._failed_bindings = []
 
         mapping = [
-            (HOTKEY_ID_UP, self._settings.brightness_up, "增加亮度"),
-            (HOTKEY_ID_DOWN, self._settings.brightness_down, "降低亮度"),
-            (HOTKEY_ID_TOGGLE, self._settings.toggle_panel, "显示/隐藏面板"),
+            (HOTKEY_ID_UP, self._settings.brightness_up, L("增加亮度", "Brightness Up")),
+            (HOTKEY_ID_DOWN, self._settings.brightness_down, L("降低亮度", "Brightness Down")),
+            (HOTKEY_ID_TOGGLE, self._settings.toggle_panel, L("显示/隐藏面板", "Toggle Panel")),
         ]
         for hk_id, text, label in mapping:
             if not text.strip():
                 continue
             parsed = parse_hotkey_string(text)
             if parsed is None:
-                self._failed_bindings.append(f"{label} ({text}): 格式无效")
+                self._failed_bindings.append(
+                    L(f"{label} ({text}): 格式无效", f"{label} ({text}): Invalid format")
+                )
                 continue
             mods, vk = parsed
             # Note: intentionally do NOT pass MOD_NOREPEAT for Up/Down so holding keys gives smooth continuous repeat
@@ -170,7 +182,9 @@ class WinHotkeyProvider(InputProvider):
                 registered.append(hk_id)
                 _logger.info("Registered global hotkey %s -> %s", label, text)
             else:
-                self._failed_bindings.append(f"{label} ({text}): 已被其他程序占用")
+                self._failed_bindings.append(
+                    L(f"{label} ({text}): 已被其他程序占用", f"{label} ({text}): Already in use by another app")
+                )
                 _logger.warning("Failed to register hotkey %s (%s)", label, text)
         return registered
 

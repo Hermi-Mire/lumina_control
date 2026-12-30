@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
 
 from ..adaptive.engine import eye_care_strength_to_kelvin
 from ..controller import DisplayManager
+from ..i18n import L
 from ..spatial import find_spatial_neighbor
 from .monitor_card import ClickableSlider, MonitorCard
 
@@ -259,22 +260,32 @@ class ControlPanel(QWidget):
         header = QHBoxLayout()
         header.setSpacing(6)
 
-        title = QLabel("亮度调节")
-        title.setObjectName("HeaderTitle")
-        header.addWidget(title, 1)
+        self.header_title_lbl = QLabel(L("亮度调节", "Brightness"))
+        self.header_title_lbl.setObjectName("HeaderTitle")
+        header.addWidget(self.header_title_lbl, 1)
 
-        self.auto_pill = QPushButton("自动中")
+        self.auto_pill = QPushButton(L("自动中", "Auto"))
         self.auto_pill.setObjectName("AutoPill")
         self.auto_pill.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.auto_pill.setToolTip("点击立即按当前自动策略更新（或解除手动暂缓）")
+        self.auto_pill.setToolTip(
+            L(
+                "点击立即按当前自动策略更新（或解除手动暂缓）",
+                "Click to resume automatic lighting immediately",
+            )
+        )
         self.auto_pill.clicked.connect(self.resume_auto_requested.emit)
         self.auto_pill.setVisible(False)
         header.addWidget(self.auto_pill)
 
-        self.settings_btn = QPushButton("设置")
+        self.settings_btn = QPushButton(L("设置", "Settings"))
         self.settings_btn.setObjectName("TextBtn")
         self.settings_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.settings_btn.setToolTip("打开设置面板（显示器校准、自动调光、护眼、快捷键、关于）")
+        self.settings_btn.setToolTip(
+            L(
+                "打开设置面板（显示器校准、自动调光、护眼、快捷键、关于）",
+                "Open Settings (calibration, adaptive lighting, eye care, hotkeys, about)",
+            )
+        )
         self.settings_btn.clicked.connect(self.open_settings_requested.emit)
         header.addWidget(self.settings_btn)
         layout.addLayout(header)
@@ -296,9 +307,9 @@ class ControlPanel(QWidget):
         zero_badge.setFixedSize(18, 18)
         m_top.addWidget(zero_badge)
 
-        m_lbl = QLabel("全部显示器")
-        m_lbl.setObjectName("MonitorTitle")
-        m_top.addWidget(m_lbl, 1)
+        self.master_title_lbl = QLabel(L("全部显示器", "All Displays"))
+        self.master_title_lbl.setObjectName("MonitorTitle")
+        m_top.addWidget(self.master_title_lbl, 1)
 
         self.link_btn = QPushButton()
         self.link_btn.setObjectName("LinkPill")
@@ -346,23 +357,33 @@ class ControlPanel(QWidget):
 
         ec_top = QHBoxLayout()
         ec_top.setSpacing(5)
-        ec_lbl = QLabel("护眼强度")
-        ec_lbl.setObjectName("MonitorTitle")
-        ec_top.addWidget(ec_lbl, 1)
+        self.ec_title_lbl = QLabel(L("护眼强度", "Eye Care"))
+        self.ec_title_lbl.setObjectName("MonitorTitle")
+        ec_top.addWidget(self.ec_title_lbl, 1)
 
-        self.ec_split_btn = QPushButton("分屏 ▾")
+        self.ec_split_btn = QPushButton(L("分屏 ▾", "Split ▾"))
         self.ec_split_btn.setObjectName("WarmPill")
         self.ec_split_btn.setCheckable(True)
         self.ec_split_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.ec_split_btn.setToolTip("展开或收起各显示器独立的护眼强度滑块")
+        self.ec_split_btn.setToolTip(
+            L(
+                "展开或收起各显示器独立的护眼强度滑块",
+                "Expand or collapse independent per-monitor eye-care sliders",
+            )
+        )
         self.ec_split_btn.toggled.connect(self._on_eyecare_split_toggled)
         ec_top.addWidget(self.ec_split_btn)
 
-        self.ec_pause_btn = QPushButton("暂停")
+        self.ec_pause_btn = QPushButton(L("暂停", "Pause"))
         self.ec_pause_btn.setObjectName("WarmPill")
         self.ec_pause_btn.setCheckable(True)
         self.ec_pause_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.ec_pause_btn.setToolTip("临时暂停护眼滤色（恢复 6500K 原始色彩，适合修图/观影）")
+        self.ec_pause_btn.setToolTip(
+            L(
+                "临时暂停护眼滤色（恢复 6500K 原始色彩，适合修图/观影）",
+                "Temporarily pause color filter (restore 6500K neutral white)",
+            )
+        )
         self.ec_pause_btn.toggled.connect(self._on_eyecare_pause_toggled)
         ec_top.addWidget(self.ec_pause_btn)
 
@@ -390,34 +411,104 @@ class ControlPanel(QWidget):
         layout.addWidget(self.eyecare_frame)
 
         # Compact keyboard navigation hint footer
-        self.key_hint = QLabel("←/→ 选屏 · 0全部 / 1-9直选 · ↑/↓ 调亮 · Esc收起")
+        self.key_hint = QLabel(
+            L(
+                "←/→ 选屏 · 0全部 / 1-9直选 · ↑/↓ 调亮 · Esc收起",
+                "←/→ Pick · 0 All / 1-9 Direct · ↑/↓ Dim · Esc Hide",
+            )
+        )
         self.key_hint.setObjectName("KeyHint")
         self.key_hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(self.key_hint)
 
+        self._last_override_minutes = 0
         self.sync_eyecare_from_external(self.manager.eye_care_strength, self.manager.eye_care_paused)
         self.update_auto_badge()
         self.rebuild_cards()
 
+    def retranslate_ui(self) -> None:
+        """Refresh all visible panel strings immediately when UI language changes."""
+        self.header_title_lbl.setText(L("亮度调节", "Brightness"))
+        self.auto_pill.setToolTip(
+            L(
+                "点击立即按当前自动策略更新（或解除手动暂缓）",
+                "Click to resume automatic lighting immediately",
+            )
+        )
+        self.settings_btn.setText(L("设置", "Settings"))
+        self.settings_btn.setToolTip(
+            L(
+                "打开设置面板（显示器校准、自动调光、护眼、快捷键、关于）",
+                "Open Settings (calibration, adaptive lighting, eye care, hotkeys, about)",
+            )
+        )
+        self.master_title_lbl.setText(L("全部显示器", "All Displays"))
+        self._update_link_btn_text(self.link_btn.isChecked())
+        self.ec_title_lbl.setText(L("护眼强度", "Eye Care"))
+        self.ec_split_btn.setText(
+            L("分屏 ▴", "Split ▴") if self._ec_expanded else L("分屏 ▾", "Split ▾")
+        )
+        self.ec_split_btn.setToolTip(
+            L(
+                "展开或收起各显示器独立的护眼强度滑块",
+                "Expand or collapse independent per-monitor eye-care sliders",
+            )
+        )
+        self.ec_pause_btn.setText(
+            L("已暂停", "Paused") if self.ec_pause_btn.isChecked() else L("暂停", "Pause")
+        )
+        self.ec_pause_btn.setToolTip(
+            L(
+                "临时暂停护眼滤色（恢复 6500K 原始色彩，适合修图/观影）",
+                "Temporarily pause color filter (restore 6500K neutral white)",
+            )
+        )
+        self.key_hint.setText(
+            L(
+                "←/→ 选屏 · 0全部 / 1-9直选 · ↑/↓ 调亮 · Esc收起",
+                "←/→ Pick · 0 All / 1-9 Direct · ↑/↓ Dim · Esc Hide",
+            )
+        )
+        self._refresh_eyecare_label(self.ec_slider.value(), self.ec_pause_btn.isChecked())
+        self.update_auto_badge(self._last_override_minutes)
+        self.rebuild_cards()
+
     def _update_link_btn_text(self, linked: bool) -> None:
         if linked:
-            self.link_btn.setText("联动·保差")
-            self.link_btn.setToolTip("联动模式：拖动「全部显示器」保留各屏相对亮度差（单屏滑块始终独立）")
+            self.link_btn.setText(L("联动·保差", "Link · Offset"))
+            self.link_btn.setToolTip(
+                L(
+                    "联动模式：拖动「全部显示器」保留各屏相对亮度差（单屏滑块始终独立）",
+                    "Linked mode: dragging All Displays preserves relative offsets (per-display sliders remain independent)",
+                )
+            )
         else:
-            self.link_btn.setText("对齐·统一")
-            self.link_btn.setToolTip("对齐模式：拖动「全部显示器」将所有屏幕统一为相同数值（单屏滑块始终独立）")
+            self.link_btn.setText(L("对齐·统一", "Sync · Align"))
+            self.link_btn.setToolTip(
+                L(
+                    "对齐模式：拖动「全部显示器」将所有屏幕统一为相同数值（单屏滑块始终独立）",
+                    "Align mode: dragging All Displays sets all screens to the same value (per-display sliders remain independent)",
+                )
+            )
 
     def update_auto_badge(self, override_minutes: int = 0) -> None:
+        self._last_override_minutes = override_minutes
         mode = self.manager.config.adaptive.mode
         if mode == "manual":
             self.auto_pill.setVisible(False)
             return
         self.auto_pill.setVisible(True)
-        label = "科学自动" if mode == "scientific" else "计划自动"
+        label = (
+            L("科学自动", "Sci Auto")
+            if mode == "scientific"
+            else L("计划自动", "Schedule")
+        )
         if override_minutes > 0:
-            self.auto_pill.setText(f"{label}·暂缓{override_minutes}分")
+            self.auto_pill.setText(
+                L(f"{label}·暂缓{override_minutes}分", f"{label} · Paused {override_minutes}m")
+            )
         else:
-            self.auto_pill.setText(f"{label}中")
+            self.auto_pill.setText(L(f"{label}中", f"{label} On"))
 
     def reload_monitors(self) -> None:
         self.manager.refresh()
@@ -451,7 +542,12 @@ class ControlPanel(QWidget):
             self.ec_sub_host.setVisible(False)
 
         if not monitors:
-            empty = QLabel("未检测到活动显示器，请在「设置」中刷新。")
+            empty = QLabel(
+                L(
+                    "未检测到活动显示器，请在「设置」中刷新。",
+                    "No active displays detected. Refresh in Settings.",
+                )
+            )
             empty.setObjectName("MutedText")
             empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
             self.cards_layout.addWidget(empty)
@@ -512,7 +608,7 @@ class ControlPanel(QWidget):
 
     def _on_eyecare_split_toggled(self, checked: bool) -> None:
         self._ec_expanded = checked
-        self.ec_split_btn.setText("分屏 ▴" if checked else "分屏 ▾")
+        self.ec_split_btn.setText(L("分屏 ▴", "Split ▴") if checked else L("分屏 ▾", "Split ▾"))
         self.ec_sub_host.setVisible(checked)
         self._recompute_height()
         if self.isVisible():
@@ -543,7 +639,7 @@ class ControlPanel(QWidget):
         try:
             self.ec_slider.setValue(max(0, min(100, int(strength))))
             self.ec_pause_btn.setChecked(paused)
-            self.ec_pause_btn.setText("已暂停" if paused else "暂停")
+            self.ec_pause_btn.setText(L("已暂停", "Paused") if paused else L("暂停", "Pause"))
             self._refresh_eyecare_label(strength, paused)
             for mid, (slider, lbl) in self._per_mon_ec_sliders.items():
                 mon = self.manager.get_monitor(mid)
@@ -555,7 +651,7 @@ class ControlPanel(QWidget):
 
     def _refresh_eyecare_label(self, strength: int, paused: bool) -> None:
         if paused:
-            self.ec_val_label.setText("已暂停 · 6500K")
+            self.ec_val_label.setText(L("已暂停 · 6500K", "Paused · 6500K"))
         else:
             kelvin = eye_care_strength_to_kelvin(strength)
             self.ec_val_label.setText(f"{strength}% · {kelvin}K")
@@ -609,7 +705,7 @@ class ControlPanel(QWidget):
             paused = False if value > 0 else self.ec_pause_btn.isChecked()
             if not paused and self.ec_pause_btn.isChecked():
                 self.ec_pause_btn.setChecked(False)
-                self.ec_pause_btn.setText("暂停")
+                self.ec_pause_btn.setText(L("暂停", "Pause"))
             self._refresh_eyecare_label(value, paused)
             for slider, lbl in self._per_mon_ec_sliders.values():
                 slider.setValue(value)
@@ -634,14 +730,14 @@ class ControlPanel(QWidget):
             self.ec_slider.setValue(avg_ec)
             if self.ec_pause_btn.isChecked() and value > 0:
                 self.ec_pause_btn.setChecked(False)
-                self.ec_pause_btn.setText("暂停")
+                self.ec_pause_btn.setText(L("暂停", "Pause"))
             self._refresh_eyecare_label(avg_ec, self.manager.eye_care_paused)
         finally:
             self._updating_eyecare = False
         self.manual_eye_care_adjusted.emit()
 
     def _on_eyecare_pause_toggled(self, checked: bool) -> None:
-        self.ec_pause_btn.setText("已暂停" if checked else "暂停")
+        self.ec_pause_btn.setText(L("已暂停", "Paused") if checked else L("暂停", "Pause"))
         if self._updating_eyecare:
             return
         self._refresh_eyecare_label(self.ec_slider.value(), checked)

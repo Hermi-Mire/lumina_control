@@ -8,6 +8,7 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QKeyEvent
 from PySide6.QtWidgets import QLineEdit
 
+from ..i18n import L
 from ..input.hotkey_win import parse_hotkey_string
 
 _QT_KEY_TO_NAME: Dict[int, str] = {
@@ -72,16 +73,22 @@ def validate_hotkey_string(hotkey: str) -> Tuple[bool, str]:
 
     parsed = parse_hotkey_string(text)
     if parsed is None:
-        return False, "包含不支持的按键或格式无效"
+        return False, L("包含不支持的按键或格式无效", "Unsupported key or invalid shortcut format")
 
     mods, vk = parsed
     is_function_key = 0x70 <= vk <= 0x7B  # F1..F12
     if mods == 0 and not is_function_key:
-        return False, "需要至少包含 Ctrl / Alt / Shift / Win 之一（F1-F12 除外）"
+        return False, L(
+            "需要至少包含 Ctrl / Alt / Shift / Win 之一（F1-F12 除外）",
+            "Must include at least one modifier: Ctrl / Alt / Shift / Win (except F1–F12)",
+        )
 
     # Reject Shift+single letter/digit (breaks normal typing)
     if mods == 0x0004 and not is_function_key:  # MOD_SHIFT only
-        return False, "仅 Shift 加普通键会影响日常输入，请配合 Ctrl 或 Alt"
+        return False, L(
+            "仅 Shift 加普通键会影响日常输入，请配合 Ctrl 或 Alt",
+            "Shift alone with a typing key interferes with typing; combine with Ctrl or Alt",
+        )
 
     return True, ""
 
@@ -106,9 +113,9 @@ def find_hotkey_conflicts(bindings: Dict[str, str]) -> Dict[str, str]:
             continue
         if parsed in seen_norm:
             other = seen_norm[parsed]
-            msg = f"与「{other}」快捷键冲突"
+            msg = L(f"与「{other}」快捷键冲突", f"Conflicts with '{other}'")
             errors[label] = msg
-            errors.setdefault(other, f"与「{label}」快捷键冲突")
+            errors.setdefault(other, L(f"与「{label}」快捷键冲突", f"Conflicts with '{label}'"))
         else:
             seen_norm[parsed] = label
 
@@ -125,7 +132,12 @@ class HotkeyCaptureEdit(QLineEdit):
         self._value = initial_hotkey.strip()
         self._recording = False
         self.setReadOnly(True)
-        self.setPlaceholderText("点击后直接按下快捷键（Backspace 清空）")
+        self.setPlaceholderText(
+            L(
+                "点击后直接按下快捷键（Backspace 清空）",
+                "Click and press shortcut (Backspace to clear)",
+            )
+        )
         self.setText(self._value)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
 
@@ -148,7 +160,12 @@ class HotkeyCaptureEdit(QLineEdit):
     def focusInEvent(self, event) -> None:
         super().focusInEvent(event)
         self._recording = True
-        self.setText("请按下组合键...（Backspace 清空，Esc 取消）")
+        self.setText(
+            L(
+                "请按下组合键...（Backspace 清空，Esc 取消）",
+                "Press key combination... (Backspace clears, Esc cancels)",
+            )
+        )
 
     def focusOutEvent(self, event) -> None:
         super().focusOutEvent(event)

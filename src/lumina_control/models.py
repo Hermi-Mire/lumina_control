@@ -7,6 +7,7 @@ from enum import Enum
 from typing import Optional
 
 from .config import MonitorCalibration
+from .i18n import L
 
 
 class BackendKind(str, Enum):
@@ -21,11 +22,11 @@ class BackendKind(str, Enum):
     @property
     def label(self) -> str:
         labels = {
-            BackendKind.WMI: "硬件 WMI",
-            BackendKind.DDC_CI: "硬件 DDC/CI",
-            BackendKind.AMD_ADL: "AMD ADL 硬件",
-            BackendKind.GAMMA: "Gamma 软调光",
-            BackendKind.OVERLAY: "遮罩软调光",
+            BackendKind.WMI: L("硬件 WMI", "Hardware WMI"),
+            BackendKind.DDC_CI: L("硬件 DDC/CI", "Hardware DDC/CI"),
+            BackendKind.AMD_ADL: L("AMD ADL 硬件", "Hardware AMD ADL"),
+            BackendKind.GAMMA: L("Gamma 软调光", "Gamma Software"),
+            BackendKind.OVERLAY: L("遮罩软调光", "Overlay Software"),
         }
         return labels[self]
 
@@ -36,7 +37,7 @@ class BackendKind(str, Enum):
             BackendKind.DDC_CI: "DDC/CI",
             BackendKind.AMD_ADL: "ADL",
             BackendKind.GAMMA: "Gamma",
-            BackendKind.OVERLAY: "遮罩",
+            BackendKind.OVERLAY: L("遮罩", "Overlay"),
         }
         return labels[self]
 

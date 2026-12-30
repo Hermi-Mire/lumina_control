@@ -1,4 +1,4 @@
-"""Dedicated Win11-inspired Settings window: baseline & dry/wet mix, autostart, about & feedback."""
+"""Dedicated Win11-inspired Settings window with live Chinese/English switching & imperceptible fade tuning."""
 
 from __future__ import annotations
 
@@ -38,6 +38,7 @@ from ..config import HotkeySettings, MonitorCalibration, SchedulePoint, default_
 from ..controller import DisplayManager
 from ..extensions import VisionWellnessStub, WebhookSmartHomeProvider
 from ..feedback import APP_LICENSE, GITHUB_REPO_URL, SPONSOR_URL, open_feedback_issue
+from ..i18n import LANG_EN, LANG_ZH, L, get_language, set_language
 from ..input.base import InputManager
 from ..models import BackendKind, MonitorInfo
 from .branding import create_app_icon, render_logo_pixmap
@@ -199,7 +200,6 @@ QScrollArea {
     background: transparent;
     border: none;
 }
-/* Slim vertical scrollbar + generous right padding guarantees zero overlap with content */
 QScrollBar:vertical {
     background: transparent;
     width: 8px;
@@ -222,11 +222,12 @@ QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {
 
 
 class SettingsWindow(QWidget):
-    """Multi-page settings window with slim non-overlapping scrollbar, privacy, autostart & about."""
+    """Multi-page settings window with live bilingual UI, baseline/blend mix & imperceptible fade."""
 
     monitors_updated = Signal()
     hotkeys_applied = Signal()
     adaptive_updated = Signal()
+    language_changed = Signal(str)
 
     def __init__(
         self,
@@ -244,19 +245,36 @@ class SettingsWindow(QWidget):
         self._on_hotkeys_changed = on_hotkeys_changed
 
         self.setObjectName("SettingsRoot")
-        self.setWindowTitle("Lumina Control · 设置")
         self.setWindowIcon(create_app_icon())
-        self.resize(800, 620)
-        self.setMinimumSize(680, 500)
+        self.resize(820, 640)
+        self.setMinimumSize(700, 520)
         self.setStyleSheet(SETTINGS_STYLESHEET)
 
-        root = QHBoxLayout(self)
+        self._outer_layout = QHBoxLayout(self)
+        self._outer_layout.setContentsMargins(0, 0, 0, 0)
+        self._outer_layout.setSpacing(0)
+        self._body_host: Optional[QWidget] = None
+
+        self._build_all_ui(initial_page=0)
+
+    def _build_all_ui(self, initial_page: int = 0) -> None:
+        """Build (or rebuild on live language switch) sidebar and all 6 stacked pages."""
+        self.setWindowTitle(L("Lumina Control · 设置", "Lumina Control · Settings"))
+
+        if self._body_host is not None:
+            self._outer_layout.removeWidget(self._body_host)
+            self._body_host.deleteLater()
+            self._body_host = None
+
+        body = QWidget()
+        body.setStyleSheet("background: transparent;")
+        root = QHBoxLayout(body)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
 
         # Left sidebar
         sidebar = QWidget()
-        sidebar.setFixedWidth(178)
+        sidebar.setFixedWidth(188)
         sidebar.setStyleSheet("background-color: #1d2028; border-right: 1px solid #2d313d;")
         side_v = QVBoxLayout(sidebar)
         side_v.setContentsMargins(0, 0, 0, 0)
@@ -278,12 +296,12 @@ class SettingsWindow(QWidget):
         self.nav.setObjectName("NavList")
         self.nav.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         for label in (
-            "显示器与校准",
-            "自动调光与护眼",
-            "平滑与通用",
-            "快捷键与扩展",
-            "诊断与日志",
-            "关于与反馈",
+            L("显示器与校准", "Displays & Calibration"),
+            L("自动调光与护眼", "Adaptive & Eye Care"),
+            L("平滑与通用", "Smooth & General"),
+            L("快捷键与扩展", "Hotkeys & Extensions"),
+            L("诊断与日志", "Diagnostics & Logs"),
+            L("关于与反馈", "About & Feedback"),
         ):
             self.nav.addItem(QListWidgetItem(label))
         side_v.addWidget(self.nav, 1)
@@ -307,10 +325,16 @@ class SettingsWindow(QWidget):
         self.stack.addWidget(self._diag_page)
         self.stack.addWidget(self._about_page)
 
+        self._body_host = body
+        self._outer_layout.addWidget(body, 1)
+
         self.nav.currentRowChanged.connect(self._on_nav_changed)
-        self.nav.setCurrentRow(0)
+        safe_page = max(0, min(self.nav.count() - 1, initial_page))
+        self.nav.setCurrentRow(safe_page)
 
     def _on_nav_changed(self, idx: int) -> None:
+        if idx < 0:
+            return
         self.stack.setCurrentIndex(idx)
         if idx == 0:
             self._populate_monitor_cards()
@@ -344,7 +368,6 @@ class SettingsWindow(QWidget):
         inner = QWidget()
         inner.setStyleSheet("background: transparent;")
         content_layout = QVBoxLayout(inner)
-        # 18px right margin cleanly clears the 8px vertical scrollbar with 10px breathing room
         content_layout.setContentsMargins(0, 0, 18, 0)
         content_layout.setSpacing(12)
         scroll.setWidget(inner)
@@ -353,20 +376,27 @@ class SettingsWindow(QWidget):
 
     # ---------------- Page 1: Monitors & Calibration ----------------
     def _build_monitors_page(self) -> QWidget:
-        page, layout = self._make_scroll_page("显示器与平衡亮度校准")
+        page, layout = self._make_scroll_page(
+            L("显示器与平衡亮度校准", "Displays & Brightness Balance Calibration")
+        )
 
-        tip = QLabel("支持自定义重命名、切换驱动方式，以及为不同显卡屏幕设置亮度映射曲线以平衡双屏体感亮度。")
+        tip = QLabel(
+            L(
+                "支持自定义重命名、切换驱动方式，以及为不同显卡屏幕设置亮度映射曲线以平衡双屏体感亮度。",
+                "Rename monitors, switch control backends, and configure 3-point brightness curves to match perceived brightness across GPUs.",
+            )
+        )
         tip.setObjectName("Muted")
         tip.setWordWrap(True)
         layout.addWidget(tip)
 
         btn_row = QHBoxLayout()
         btn_row.setSpacing(8)
-        rescan_btn = QPushButton("重新扫描显示器")
+        rescan_btn = QPushButton(L("重新扫描显示器", "Rescan Displays"))
         rescan_btn.clicked.connect(self._on_rescan_monitors)
         btn_row.addWidget(rescan_btn)
 
-        align_btn = QPushButton("全部恢复 100%")
+        align_btn = QPushButton(L("全部恢复 100%", "Reset All to 100%"))
         align_btn.clicked.connect(self._on_align_100)
         btn_row.addWidget(align_btn)
         btn_row.addStretch(1)
@@ -396,13 +426,13 @@ class SettingsWindow(QWidget):
         v.setSpacing(8)
 
         head = QHBoxLayout()
-        primary = " · 主屏" if mon.is_primary else ""
+        primary = L(" · 主屏", " · Primary") if mon.is_primary else ""
         name_lbl = QLabel(f"{mon.raw_name}{primary}")
         name_lbl.setObjectName("SectionTitle")
         name_lbl.setWordWrap(True)
         head.addWidget(name_lbl, 1)
 
-        hide_cb = QCheckBox("在面板中隐藏")
+        hide_cb = QCheckBox(L("在面板中隐藏", "Hide in Flyout"))
         hide_cb.setChecked(mon.hidden)
         hide_cb.toggled.connect(
             lambda checked, mid=mon.monitor_id: self._update_monitor_hidden(mid, checked)
@@ -411,8 +441,10 @@ class SettingsWindow(QWidget):
         v.addLayout(head)
 
         meta = QLabel(
-            f"显卡: {mon.gpu_name}\n"
-            f"设备: {mon.device_name}  |  相对位置: ({mon.rect.left}, {mon.rect.top}, {mon.rect.width}×{mon.rect.height})  |  UID: {mon.uid or '-'}"
+            f"{L('显卡', 'GPU')}: {mon.gpu_name}\n"
+            f"{L('设备', 'Device')}: {mon.device_name}  |  "
+            f"{L('相对位置', 'Bounds')}: ({mon.rect.left}, {mon.rect.top}, {mon.rect.width}×{mon.rect.height})  |  "
+            f"UID: {mon.uid or '-'}"
         )
         meta.setObjectName("Muted")
         meta.setWordWrap(True)
@@ -423,15 +455,17 @@ class SettingsWindow(QWidget):
         form.setVerticalSpacing(8)
         form.setColumnStretch(1, 1)
 
-        form.addWidget(QLabel("显示名称:"), 0, 0)
+        form.addWidget(QLabel(L("显示名称:", "Display Name:")), 0, 0)
         name_edit = QLineEdit(mon.custom_name)
-        name_edit.setPlaceholderText(f"留空则使用默认 ({mon.raw_name})")
+        name_edit.setPlaceholderText(
+            L(f"留空则使用默认 ({mon.raw_name})", f"Leave blank for default ({mon.raw_name})")
+        )
         name_edit.editingFinished.connect(
             lambda mid=mon.monitor_id, ed=name_edit: self._update_monitor_name(mid, ed.text())
         )
         form.addWidget(name_edit, 0, 1)
 
-        form.addWidget(QLabel("控制模式:"), 1, 0)
+        form.addWidget(QLabel(L("控制模式:", "Control Mode:")), 1, 0)
         mode_combo = QComboBox()
         for kind in mon.available_backends:
             mode_combo.addItem(kind.label, kind)
@@ -444,7 +478,12 @@ class SettingsWindow(QWidget):
         form.addWidget(mode_combo, 1, 1)
         v.addLayout(form)
 
-        cal_title = QLabel("平衡亮度映射（滑块 0% / 50% / 100% 对应的实际输出百分比）")
+        cal_title = QLabel(
+            L(
+                "平衡亮度映射（滑块 0% / 50% / 100% 对应的实际输出百分比）",
+                "Brightness Balance Curve (Actual output % for slider 0% / 50% / 100%)",
+            )
+        )
         cal_title.setObjectName("Muted")
         cal_title.setWordWrap(True)
         v.addWidget(cal_title)
@@ -480,14 +519,14 @@ class SettingsWindow(QWidget):
         mid_spin.valueChanged.connect(lambda _: _apply_cal())
         max_spin.valueChanged.connect(lambda _: _apply_cal())
 
-        cal_grid.addWidget(QLabel("最低输出"), 0, 0)
-        cal_grid.addWidget(QLabel("中点 (50%)"), 0, 1)
-        cal_grid.addWidget(QLabel("最高输出"), 0, 2)
+        cal_grid.addWidget(QLabel(L("最低输出", "Min Output")), 0, 0)
+        cal_grid.addWidget(QLabel(L("中点 (50%)", "Midpoint (50%)")), 0, 1)
+        cal_grid.addWidget(QLabel(L("最高输出", "Max Output")), 0, 2)
         cal_grid.addWidget(min_spin, 1, 0)
         cal_grid.addWidget(mid_spin, 1, 1)
         cal_grid.addWidget(max_spin, 1, 2)
 
-        reset_cal_btn = QPushButton("重置曲线")
+        reset_cal_btn = QPushButton(L("重置曲线", "Reset Curve"))
         reset_cal_btn.clicked.connect(
             lambda _=False, s1=min_spin, s2=mid_spin, s3=max_spin: (
                 s1.setValue(0),
@@ -524,7 +563,9 @@ class SettingsWindow(QWidget):
 
     # ---------------- Page 2: Adaptive Lighting & Eye Care ----------------
     def _build_adaptive_page(self) -> QWidget:
-        page, layout = self._make_scroll_page("科学自适应调光、计划与护眼强度")
+        page, layout = self._make_scroll_page(
+            L("科学自适应调光、计划与护眼强度", "Scientific Adaptive Lighting, Schedule & Eye Care")
+        )
         ad = self.manager.config.adaptive
 
         # Card 1: Mode selector + live telemetry status
@@ -538,11 +579,17 @@ class SettingsWindow(QWidget):
         mode_grid.setHorizontalSpacing(10)
         mode_grid.setVerticalSpacing(8)
         mode_grid.setColumnStretch(1, 1)
-        mode_grid.addWidget(QLabel("运行模式:"), 0, 0)
+        mode_grid.addWidget(QLabel(L("运行模式:", "Mode:")), 0, 0)
         self.ad_mode_combo = QComboBox()
-        self.ad_mode_combo.addItem("手动模式（关闭自动调光）", "manual")
-        self.ad_mode_combo.addItem("科学自适应（环境光 + 昼夜节律 + 用眼时长）", "scientific")
-        self.ad_mode_combo.addItem("自定义时间计划（按时间点平滑插值）", "schedule")
+        self.ad_mode_combo.addItem(L("手动模式（关闭自动调光）", "Manual (Auto Dimming Off)"), "manual")
+        self.ad_mode_combo.addItem(
+            L("科学自适应（环境光 + 昼夜节律 + 用眼时长）", "Scientific Adaptive (Ambient + Circadian + Eye Strain)"),
+            "scientific",
+        )
+        self.ad_mode_combo.addItem(
+            L("自定义时间计划（按时间点平滑插值）", "Custom 24h Schedule (Smooth Cosine Interpolation)"),
+            "schedule",
+        )
         m_idx = self.ad_mode_combo.findData(ad.mode)
         if m_idx >= 0:
             self.ad_mode_combo.setCurrentIndex(m_idx)
@@ -552,37 +599,49 @@ class SettingsWindow(QWidget):
 
         cb_row = QVBoxLayout()
         cb_row.setSpacing(6)
-        self.ad_ctrl_b_cb = QCheckBox("自动调节亮度")
+        self.ad_ctrl_b_cb = QCheckBox(L("自动调节亮度", "Automatically adjust brightness"))
         self.ad_ctrl_b_cb.setChecked(ad.control_brightness)
         cb_row.addWidget(self.ad_ctrl_b_cb)
 
-        self.ad_ctrl_ec_cb = QCheckBox("同步启用色温（护眼强度）科学/自动调节（不勾选则保持您手动设定的色温）")
+        self.ad_ctrl_ec_cb = QCheckBox(
+            L(
+                "同步启用色温（护眼强度）科学/自动调节（不勾选则保持您手动设定的色温）",
+                "Also adjust color temperature (Eye Care) automatically (uncheck to keep manual warmth)",
+            )
+        )
         self.ad_ctrl_ec_cb.setChecked(ad.control_eye_care)
         cb_row.addWidget(self.ad_ctrl_ec_cb)
         c1.addLayout(cb_row)
 
-        self.ad_live_lbl = QLabel("点击下方「保存并立即应用」启动自适应引擎。")
+        self.ad_live_lbl = QLabel(
+            L("点击下方「保存并立即应用」启动自适应引擎。", "Click 'Save & Apply Now' below to activate adaptive control.")
+        )
         self.ad_live_lbl.setObjectName("LiveStatus")
         self.ad_live_lbl.setWordWrap(True)
         c1.addWidget(self.ad_live_lbl)
 
-        freq_note = QLabel("频率说明：本地每 30 秒刷新一次节律与用眼估算；Open-Meteo 气象每 15 分钟请求一次并缓存。")
+        freq_note = QLabel(
+            L(
+                "频率说明：本地每 30 秒刷新一次节律与用眼估算；Open-Meteo 气象每 15 分钟请求一次并缓存；自动变化均采用无感超慢缓动。",
+                "Cadence: local circadian/usage refreshes every 30s; Open-Meteo weather caches for 15 min; auto changes glide imperceptibly.",
+            )
+        )
         freq_note.setObjectName("Muted")
         freq_note.setWordWrap(True)
         c1.addWidget(freq_note)
 
         act_row = QHBoxLayout()
         act_row.setSpacing(8)
-        apply_ad_btn = QPushButton("保存并立即应用")
+        apply_ad_btn = QPushButton(L("保存并立即应用", "Save & Apply Now"))
         apply_ad_btn.setObjectName("PrimaryBtn")
         apply_ad_btn.clicked.connect(self._save_and_apply_adaptive)
         act_row.addWidget(apply_ad_btn)
 
-        refresh_ad_btn = QPushButton("刷新实时估算")
+        refresh_ad_btn = QPushButton(L("刷新实时估算", "Refresh Estimate"))
         refresh_ad_btn.clicked.connect(lambda: self._refresh_adaptive_status(force_weather=True))
         act_row.addWidget(refresh_ad_btn)
 
-        resume_btn = QPushButton("解除手动暂缓")
+        resume_btn = QPushButton(L("解除手动暂缓", "Clear Override"))
         resume_btn.clicked.connect(self._on_clear_manual_override)
         act_row.addWidget(resume_btn)
         act_row.addStretch(1)
@@ -596,13 +655,17 @@ class SettingsWindow(QWidget):
         cb_lay.setContentsMargins(14, 12, 14, 12)
         cb_lay.setSpacing(10)
 
-        tb = QLabel("个人基底数值与科学应用强度（干湿混合比）")
+        tb = QLabel(L("个人基底数值与科学应用强度（干湿混合比）", "Personal Baseline & Scientific Blend Ratio (Dry/Wet Mix)"))
         tb.setObjectName("SectionTitle")
         cb_lay.addWidget(tb)
 
         b_desc = QLabel(
-            "不同显示器硬件发光强度差异很大。您可以先设定日常最舒适的基底亮度与基底护眼强度，"
-            "科学自适应将在基底值基础上按「干湿混合比」增减（0% = 保持基底，100% = 完全按科学模型输出）。"
+            L(
+                "不同显示器硬件发光强度差异很大。您可以先设定日常最舒适的基底亮度与基底护眼强度，"
+                "科学自适应将在基底值基础上按「干湿混合比」增减（0% = 保持基底，100% = 完全按科学模型输出）。",
+                "Monitor panels vary widely in peak luminance. Set your comfortable hardware baseline, then use the Dry/Wet Blend Ratio "
+                "to control how strongly the scientific model modulates around it (0% = baseline only, 100% = full scientific curve).",
+            )
         )
         b_desc.setObjectName("Muted")
         b_desc.setWordWrap(True)
@@ -622,12 +685,17 @@ class SettingsWindow(QWidget):
         self.ad_base_ec.setSuffix("%")
         self.ad_base_ec.setValue(ad.base_eye_care)
 
-        cap_btn = QPushButton("以当前屏幕设为基底")
-        cap_btn.setToolTip("读取当前所有屏幕的平均亮度与护眼强度，填入左侧基底输入框")
+        cap_btn = QPushButton(L("以当前屏幕设为基底", "Use Current Screen as Baseline"))
+        cap_btn.setToolTip(
+            L(
+                "读取当前所有屏幕的平均亮度与护眼强度，填入左侧基底输入框",
+                "Capture current average screen brightness and eye-care strength into baseline fields",
+            )
+        )
         cap_btn.clicked.connect(self._capture_current_as_baseline)
 
-        base_grid.addWidget(QLabel("基底亮度"), 0, 0)
-        base_grid.addWidget(QLabel("基底护眼强度"), 0, 1)
+        base_grid.addWidget(QLabel(L("基底亮度", "Base Brightness")), 0, 0)
+        base_grid.addWidget(QLabel(L("基底护眼强度", "Base Eye Care")), 0, 1)
         base_grid.addWidget(self.ad_base_b, 1, 0)
         base_grid.addWidget(self.ad_base_ec, 1, 1)
         base_grid.addWidget(cap_btn, 1, 2)
@@ -635,7 +703,7 @@ class SettingsWindow(QWidget):
         cb_lay.addLayout(base_grid)
 
         blend_row = QHBoxLayout()
-        blend_row.addWidget(QLabel("干湿混合比（应用强度）:"))
+        blend_row.addWidget(QLabel(L("干湿混合比（应用强度）:", "Dry/Wet Blend Ratio:")))
         self.ad_blend_slider = QSlider(Qt.Orientation.Horizontal)
         self.ad_blend_slider.setRange(0, 100)
         self.ad_blend_slider.setValue(ad.blend_ratio)
@@ -651,10 +719,10 @@ class SettingsWindow(QWidget):
         bp_row = QHBoxLayout()
         bp_row.setSpacing(8)
         for label, val in (
-            ("仅基底 (0%)", 0),
-            ("轻柔微调 (40%)", 40),
-            ("均衡推荐 (75%)", 75),
-            ("完全科学 (100%)", 100),
+            (L("仅基底 (0%)", "Baseline (0%)"), 0),
+            (L("轻柔微调 (40%)", "Subtle (40%)"), 40),
+            (L("均衡推荐 (75%)", "Balanced (75%)"), 75),
+            (L("完全科学 (100%)", "Full Sci (100%)"), 100),
         ):
             pbtn = QPushButton(label)
             pbtn.clicked.connect(lambda _=False, v=val: self.ad_blend_slider.setValue(v))
@@ -670,12 +738,15 @@ class SettingsWindow(QWidget):
         c2.setContentsMargins(14, 12, 14, 12)
         c2.setSpacing(10)
 
-        t2 = QLabel("所在城市、环境光与昼夜节律参数")
+        t2 = QLabel(L("所在城市、环境光与昼夜节律参数", "City, Ambient Light & Circadian Parameters"))
         t2.setObjectName("SectionTitle")
         c2.addWidget(t2)
 
         city_privacy_note = QLabel(
-            "仅根据您手动输入的城市名查询公开的城市中心坐标，用于计算当地日出日落与天气太阳辐射，绝不采集设备 GPS 或精确定位。"
+            L(
+                "仅根据您手动输入的城市名查询公开的城市中心坐标，用于计算当地日出日落与天气太阳辐射，绝不采集设备 GPS 或精确定位。",
+                "Looks up public city-center coordinates solely from the city name you enter (no device GPS or IP geolocation).",
+            )
         )
         city_privacy_note.setObjectName("Muted")
         city_privacy_note.setWordWrap(True)
@@ -686,44 +757,49 @@ class SettingsWindow(QWidget):
         loc_grid.setVerticalSpacing(8)
         loc_grid.setColumnStretch(1, 1)
 
-        loc_grid.addWidget(QLabel("所在城市:"), 0, 0)
+        loc_grid.addWidget(QLabel(L("所在城市:", "City:")), 0, 0)
         city_box = QHBoxLayout()
         self.city_edit = QLineEdit(ad.city_name)
-        self.city_edit.setPlaceholderText("输入城市名如 北京 / 上海 / Sydney")
+        self.city_edit.setPlaceholderText(L("输入城市名如 北京 / 上海 / Sydney", "e.g. Beijing / Sydney / London"))
         city_box.addWidget(self.city_edit, 1)
-        geo_btn = QPushButton("搜索城市")
-        geo_btn.setToolTip("根据城市名查询公开的城市中心经纬度")
+        geo_btn = QPushButton(L("搜索城市", "Search City"))
+        geo_btn.setToolTip(L("根据城市名查询公开的城市中心经纬度", "Look up public city-center coordinates"))
         geo_btn.clicked.connect(self._on_geocode_city)
         city_box.addWidget(geo_btn)
         loc_grid.addLayout(city_box, 0, 1)
 
-        loc_grid.addWidget(QLabel("城市中心坐标:"), 1, 0)
+        loc_grid.addWidget(QLabel(L("城市中心坐标:", "City Coordinates:")), 1, 0)
         coord_row = QHBoxLayout()
         self.lat_edit = QLineEdit(f"{ad.latitude:.4f}")
         self.lon_edit = QLineEdit(f"{ad.longitude:.4f}")
-        coord_row.addWidget(QLabel("纬度"))
+        coord_row.addWidget(QLabel(L("纬度", "Lat")))
         coord_row.addWidget(self.lat_edit)
-        coord_row.addWidget(QLabel("经度"))
+        coord_row.addWidget(QLabel(L("经度", "Lon")))
         coord_row.addWidget(self.lon_edit)
         loc_grid.addLayout(coord_row, 1, 1)
 
-        loc_grid.addWidget(QLabel("室内采光环境:"), 2, 0)
+        loc_grid.addWidget(QLabel(L("室内采光环境:", "Room Lighting:")), 2, 0)
         self.room_combo = QComboBox()
-        self.room_combo.addItem("靠窗明亮（自然光占比高）", "bright_window")
-        self.room_combo.addItem("普通室内办公/书房（推荐）", "normal_indoor")
-        self.room_combo.addItem("阴面房间 / 常拉窗帘", "dim_curtain")
+        self.room_combo.addItem(L("靠窗明亮（自然光占比高）", "Bright Window (High Daylight)"), "bright_window")
+        self.room_combo.addItem(L("普通室内办公/书房（推荐）", "Normal Office / Study (Recommended)"), "normal_indoor")
+        self.room_combo.addItem(L("阴面房间 / 常拉窗帘", "Dim Room / Curtains Drawn"), "dim_curtain")
         r_idx = self.room_combo.findData(ad.room_lighting_profile)
         if r_idx >= 0:
             self.room_combo.setCurrentIndex(r_idx)
         loc_grid.addWidget(self.room_combo, 2, 1)
 
-        loc_grid.addWidget(QLabel("就寝时间 (HH:MM):"), 3, 0)
+        loc_grid.addWidget(QLabel(L("就寝时间 (HH:MM):", "Bedtime (HH:MM):")), 3, 0)
         self.bedtime_edit = QLineEdit(ad.bedtime_hhmm)
         self.bedtime_edit.setPlaceholderText("23:00")
         loc_grid.addWidget(self.bedtime_edit, 3, 1)
         c2.addLayout(loc_grid)
 
-        self.meteo_cb = QCheckBox("联网获取 Open-Meteo 全球实时太阳辐射与云量（免费免 Key，断网自动切离线 NOAA 模型）")
+        self.meteo_cb = QCheckBox(
+            L(
+                "联网获取 Open-Meteo 全球实时太阳辐射与云量（免费免 Key，断网自动切离线 NOAA 模型）",
+                "Fetch live global solar radiation & cloud cover via Open-Meteo (free, no key, offline NOAA fallback)",
+            )
+        )
         self.meteo_cb.setChecked(ad.use_open_meteo)
         c2.addWidget(self.meteo_cb)
 
@@ -751,31 +827,36 @@ class SettingsWindow(QWidget):
         self.ad_eve_ec.setSuffix("%")
         self.ad_eve_ec.setValue(ad.evening_eye_care)
 
-        num_grid.addWidget(QLabel("自动最低亮度"), 0, 0)
-        num_grid.addWidget(QLabel("自动最高亮度"), 0, 1)
+        num_grid.addWidget(QLabel(L("自动最低亮度", "Auto Min Brightness")), 0, 0)
+        num_grid.addWidget(QLabel(L("自动最高亮度", "Auto Max Brightness")), 0, 1)
         num_grid.addWidget(self.ad_min_b, 1, 0)
         num_grid.addWidget(self.ad_max_b, 1, 1)
 
-        num_grid.addWidget(QLabel("日间护眼强度 (0%=6500K)"), 2, 0)
-        num_grid.addWidget(QLabel("睡前护眼强度 (推荐75-85%)"), 2, 1)
+        num_grid.addWidget(QLabel(L("日间护眼强度 (0%=6500K)", "Daytime Eye Care (0%=6500K)")), 2, 0)
+        num_grid.addWidget(QLabel(L("睡前护眼强度 (推荐75-85%)", "Evening Eye Care (Rec. 75–85%)")), 2, 1)
         num_grid.addWidget(self.ad_day_ec, 3, 0)
         num_grid.addWidget(self.ad_eve_ec, 3, 1)
         num_grid.setColumnStretch(2, 1)
         c2.addLayout(num_grid)
         layout.addWidget(self.sci_card)
 
-        # Card 3: Fatigue Mitigation & 20-20-20 Reminder
+        # Card 4: Fatigue Mitigation & 20-20-20 Reminder
         c3_frame = QFrame()
         c3_frame.setObjectName("Card")
         c3 = QVBoxLayout(c3_frame)
         c3.setContentsMargins(14, 12, 14, 12)
         c3.setSpacing(8)
 
-        t3 = QLabel("持续用眼视疲劳保护 & 手动接管")
+        t3 = QLabel(L("持续用眼视疲劳保护 & 手动接管", "Continuous Screen Fatigue Protection & Manual Override"))
         t3.setObjectName("SectionTitle")
         c3.addWidget(t3)
 
-        self.fatigue_cb = QCheckBox("启用连续用眼温和降亮与额外暖色保护（离开电脑 3 分钟自动重置计时）")
+        self.fatigue_cb = QCheckBox(
+            L(
+                "启用连续用眼温和降亮与额外暖色保护（离开电脑 3 分钟自动重置计时）",
+                "Gentle dimming & extra warmth after prolonged screen use (resets after 3 min idle)",
+            )
+        )
         self.fatigue_cb.setChecked(ad.enable_fatigue_mitigation)
         c3.addWidget(self.fatigue_cb)
 
@@ -783,9 +864,10 @@ class SettingsWindow(QWidget):
         fat_grid.setHorizontalSpacing(12)
         fat_grid.setVerticalSpacing(6)
 
+        min_unit = L("分", "m")
         self.fat_onset = StepperSpinBox()
         self.fat_onset.setRange(15, 180)
-        self.fat_onset.setSuffix("分")
+        self.fat_onset.setSuffix(min_unit)
         self.fat_onset.setValue(ad.fatigue_onset_minutes)
 
         self.fat_dim = StepperSpinBox()
@@ -795,12 +877,12 @@ class SettingsWindow(QWidget):
 
         self.override_spin = StepperSpinBox()
         self.override_spin.setRange(5, 180)
-        self.override_spin.setSuffix("分")
+        self.override_spin.setSuffix(min_unit)
         self.override_spin.setValue(ad.manual_override_minutes)
 
-        fat_grid.addWidget(QLabel("触发用眼时长"), 0, 0)
-        fat_grid.addWidget(QLabel("最大柔和降亮"), 0, 1)
-        fat_grid.addWidget(QLabel("手动调光暂缓自动"), 0, 2)
+        fat_grid.addWidget(QLabel(L("触发用眼时长", "Onset Time")), 0, 0)
+        fat_grid.addWidget(QLabel(L("最大柔和降亮", "Max Gentle Dim")), 0, 1)
+        fat_grid.addWidget(QLabel(L("手动调光暂缓自动", "Manual Override Pause")), 0, 2)
         fat_grid.addWidget(self.fat_onset, 1, 0)
         fat_grid.addWidget(self.fat_dim, 1, 1)
         fat_grid.addWidget(self.override_spin, 1, 2)
@@ -808,65 +890,78 @@ class SettingsWindow(QWidget):
         c3.addLayout(fat_grid)
 
         rem_row = QHBoxLayout()
-        self.break_cb = QCheckBox("开启 20-20-20 护眼轻提醒（8秒气泡）间隔:")
+        self.break_cb = QCheckBox(
+            L("开启 20-20-20 护眼轻提醒（8秒气泡）间隔:", "20-20-20 Eye Break Toast (8s) Interval:")
+        )
         self.break_cb.setChecked(ad.enable_break_reminder)
         rem_row.addWidget(self.break_cb)
         self.break_spin = StepperSpinBox()
         self.break_spin.setRange(10, 90)
-        self.break_spin.setSuffix("分")
+        self.break_spin.setSuffix(min_unit)
         self.break_spin.setValue(ad.break_interval_minutes)
         rem_row.addWidget(self.break_spin)
         rem_row.addStretch(1)
         c3.addLayout(rem_row)
         layout.addWidget(c3_frame)
 
-        # Card 4: Custom Schedule Editor
+        # Card 5: Custom Schedule Editor
         self.sched_card = QFrame()
         self.sched_card.setObjectName("Card")
         c4 = QVBoxLayout(self.sched_card)
         c4.setContentsMargins(14, 12, 14, 12)
         c4.setSpacing(8)
 
-        t4 = QLabel("自定义时间计划表（时间点之间自动余弦平滑过渡）")
+        t4 = QLabel(L("自定义时间计划表（时间点之间自动余弦平滑过渡）", "Custom Schedule Table (Smooth Cosine Interpolation)"))
         t4.setObjectName("SectionTitle")
         c4.addWidget(t4)
 
         self.sched_table = QTableWidget(0, 3)
-        self.sched_table.setHorizontalHeaderLabels(["时间 (HH:MM)", "目标亮度 (%)", "护眼强度 (%)"])
+        self.sched_table.setHorizontalHeaderLabels(
+            [
+                L("时间 (HH:MM)", "Time (HH:MM)"),
+                L("目标亮度 (%)", "Brightness (%)"),
+                L("护眼强度 (%)", "Eye Care (%)"),
+            ]
+        )
         self.sched_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.sched_table.setMinimumHeight(165)
         self._load_schedule_table(ad.schedule)
         c4.addWidget(self.sched_table)
 
         sbtn_row = QHBoxLayout()
-        add_pt_btn = QPushButton("添加时间点")
+        add_pt_btn = QPushButton(L("添加时间点", "Add Keyframe"))
         add_pt_btn.clicked.connect(self._on_add_schedule_row)
         sbtn_row.addWidget(add_pt_btn)
 
-        del_pt_btn = QPushButton("删除选中行")
+        del_pt_btn = QPushButton(L("删除选中行", "Remove Selected"))
         del_pt_btn.clicked.connect(self._on_del_schedule_row)
         sbtn_row.addWidget(del_pt_btn)
 
-        rst_pt_btn = QPushButton("恢复默认计划")
+        rst_pt_btn = QPushButton(L("恢复默认计划", "Restore Defaults"))
         rst_pt_btn.clicked.connect(lambda: self._load_schedule_table(default_schedule_points()))
         sbtn_row.addWidget(rst_pt_btn)
         sbtn_row.addStretch(1)
         c4.addLayout(sbtn_row)
         layout.addWidget(self.sched_card)
 
-        # Card 5: Authoritative references
+        # Card 6: Authoritative references
         ref_card = QFrame()
         ref_card.setObjectName("Card")
         rc = QVBoxLayout(ref_card)
         rc.setContentsMargins(14, 12, 14, 12)
         rc.setSpacing(6)
-        rt = QLabel("权威研究与国际标准依据")
+        rt = QLabel(L("权威研究与国际标准依据", "Scientific References & Standards"))
         rt.setObjectName("SectionTitle")
         rc.addWidget(rt)
         ref_text = QLabel(
-            "1. 环境光亮度模型：Silverstein & Merrifield (1988, SPIE) 幂函数自适应模型 L = k·E^c (c≈0.35)，结合 ISO 9241-303:2011 办公室 500 lx 参考照度标准。\n"
-            "2. 昼夜节律与护眼色温：Brown et al. (2022, PLOS Biology) 专家共识与 CIE S 026:2018 / ISO/TR 9241-610:2022（日间 ≥250 lx melanopic EDI；睡前 ≥3 小时压低至 ≤10 lx melanopic EDI，平滑暖化色温抑制蓝光对褪黑素的抑制）。\n"
-            "3. 连续用眼视疲劳保护：Sheppard & Wolffsohn (2018, BMJ Open Ophthalmology) 数字视疲劳综述与 20-20-20 远眺护眼临床研究。"
+            L(
+                "1. 环境光亮度模型：Silverstein & Merrifield (1988, SPIE) 幂函数自适应模型 L = k·E^c (c≈0.35)，结合 ISO 9241-303:2011 办公室 500 lx 参考照度标准。\n"
+                "2. 昼夜节律与护眼色温：Brown et al. (2022, PLOS Biology) 专家共识与 CIE S 026:2018 / ISO/TR 9241-610:2022（日间 ≥250 lx melanopic EDI；睡前 ≥3 小时压低至 ≤10 lx melanopic EDI，平滑暖化色温抑制蓝光对褪黑素的抑制）。\n"
+                "3. 连续用眼视疲劳保护：Sheppard & Wolffsohn (2018, BMJ Open Ophthalmology) 数字视疲劳综述与 20-20-20 远眺护眼临床研究。",
+                "1. Ambient Luminance Model: Silverstein & Merrifield (1988, SPIE) power-function adaptation L = k·E^c (c≈0.35), aligned with ISO 9241-303:2011 (500 lx office reference).\n"
+                "2. Circadian Rhythm & Warmth: Brown et al. (2022, PLOS Biology) consensus & CIE S 026:2018 / ISO/TR 9241-610:2022 (daytime ≥250 lx melanopic EDI; ≥3h pre-sleep ≤10 lx melanopic EDI).\n"
+                "3. Digital Eye Strain Mitigation: Sheppard & Wolffsohn (2018, BMJ Open Ophthalmology) review & 20-20-20 clinical recommendations.",
+            )
         )
         ref_text.setObjectName("Muted")
         ref_text.setWordWrap(True)
@@ -928,7 +1023,14 @@ class SettingsWindow(QWidget):
             return
         res = self.adaptive_scheduler.weather_client.geocode_city(city)
         if res is None:
-            QMessageBox.warning(self, "搜索失败", f"未能查到「{city}」，请检查网络或尝试英文城市名（如 Beijing / Sydney）。")
+            QMessageBox.warning(
+                self,
+                L("搜索失败", "Search Failed"),
+                L(
+                    f"未能查到「{city}」，请检查网络或尝试英文城市名（如 Beijing / Sydney）。",
+                    f"Could not find '{city}'. Check network or try another spelling (e.g. Beijing / Sydney).",
+                ),
+            )
             return
         label, lat, lon = res
         self.city_edit.setText(label)
@@ -936,8 +1038,11 @@ class SettingsWindow(QWidget):
         self.lon_edit.setText(f"{lon:.4f}")
         QMessageBox.information(
             self,
-            "城市中心定位成功",
-            f"已匹配城市：{label}\n中心坐标：纬度 {lat:.4f}，经度 {lon:.4f}\n\n请点击上方「保存并立即应用」生效。",
+            L("城市中心定位成功", "City Coordinates Found"),
+            L(
+                f"已匹配城市：{label}\n中心坐标：纬度 {lat:.4f}，经度 {lon:.4f}\n\n请点击上方「保存并立即应用」生效。",
+                f"Matched city: {label}\nCenter coordinates: Lat {lat:.4f}, Lon {lon:.4f}\n\nClick 'Save & Apply Now' to activate.",
+            ),
         )
 
     def _save_and_apply_adaptive(self) -> None:
@@ -948,7 +1053,7 @@ class SettingsWindow(QWidget):
         ad.base_brightness = self.ad_base_b.value()
         ad.base_eye_care = self.ad_base_ec.value()
         ad.blend_ratio = self.ad_blend_slider.value()
-        ad.city_name = self.city_edit.text().strip() or "北京"
+        ad.city_name = self.city_edit.text().strip() or L("北京", "Beijing")
         try:
             lat = round(max(-90.0, min(90.0, float(self.lat_edit.text().strip()))), 4)
             lon = round(max(-180.0, min(180.0, float(self.lon_edit.text().strip()))), 4)
@@ -957,13 +1062,21 @@ class SettingsWindow(QWidget):
             self.lat_edit.setText(f"{lat:.4f}")
             self.lon_edit.setText(f"{lon:.4f}")
         except ValueError:
-            QMessageBox.warning(self, "经纬度格式错误", "请输入有效的数字纬度与经度。")
+            QMessageBox.warning(
+                self,
+                L("经纬度格式错误", "Invalid Coordinates"),
+                L("请输入有效的数字纬度与经度。", "Please enter valid numeric latitude and longitude."),
+            )
             return
         ad.first_run_city_prompted = True
 
         bed = self.bedtime_edit.text().strip()
         if parse_hhmm_to_minutes(bed) is None:
-            QMessageBox.warning(self, "就寝时间格式错误", "请按 HH:MM 格式输入就寝时间（例如 23:00）。")
+            QMessageBox.warning(
+                self,
+                L("就寝时间格式错误", "Invalid Bedtime Format"),
+                L("请按 HH:MM 格式输入就寝时间（例如 23:00）。", "Please enter bedtime in HH:MM format (e.g. 23:00)."),
+            )
             return
         ad.bedtime_hhmm = bed
 
@@ -1011,52 +1124,68 @@ class SettingsWindow(QWidget):
 
     def _refresh_adaptive_status(self, *, force_weather: bool = False) -> None:
         if self.adaptive_scheduler is None:
-            self.ad_live_lbl.setText("自适应调度器未初始化。")
+            self.ad_live_lbl.setText(L("自适应调度器未初始化。", "Adaptive scheduler not initialized."))
             return
         decision = self.adaptive_scheduler.evaluate_once(force_weather=force_weather)
         rem = self.adaptive_scheduler.override_remaining_minutes()
-        override_note = f"\n当前处于手动接管暂缓期（剩余约 {rem} 分钟）" if rem > 0 else ""
+        override_note = (
+            L(
+                f"\n当前处于手动接管暂缓期（剩余约 {rem} 分钟）",
+                f"\nManual override active (~{rem} min remaining)",
+            )
+            if rem > 0
+            else ""
+        )
         mode_tag = {
-            "manual": "当前处于手动模式（以下为科学参考估算值，未自动接管）",
-            "scientific": "科学自适应运行中",
-            "schedule": "自定义计划运行中",
+            "manual": L(
+                "当前处于手动模式（以下为科学参考估算值，未自动接管）",
+                "Manual Mode (live scientific preview only, not auto-applied)",
+            ),
+            "scientific": L("科学自适应运行中", "Scientific Adaptive Active"),
+            "schedule": L("自定义计划运行中", "Custom Schedule Active"),
         }.get(self.manager.config.adaptive.mode, "")
-        self.ad_live_lbl.setText(f"【{mode_tag}】\n{decision.summary}{override_note}")
+        self.ad_live_lbl.setText(f"[{mode_tag}]\n{decision.summary}{override_note}")
 
-    # ---------------- Page 3: Smooth Transitions & General (Autostart) ----------------
+    # ---------------- Page 3: Smooth Transitions, Imperceptible Fade & General ----------------
     def _build_smooth_page(self) -> QWidget:
-        page, layout = self._make_scroll_page("平滑过渡、面板与开机自启")
+        page, layout = self._make_scroll_page(
+            L("平滑过渡、语言与开机自启", "Smooth Transitions, Language & General")
+        )
         tr = self.manager.config.transition
 
+        # Card 1: Interactive + Adaptive Imperceptible Transitions
         card1 = QFrame()
         card1.setObjectName("Card")
         c1 = QVBoxLayout(card1)
         c1.setContentsMargins(14, 12, 14, 12)
         c1.setSpacing(10)
 
-        t1 = QLabel("非线性平滑过渡（消除拖动嵌顿感）")
+        t1 = QLabel(L("手动调光非线性平滑过渡", "Interactive Smooth Transition (Manual Sliders & Hotkeys)"))
         t1.setObjectName("SectionTitle")
         c1.addWidget(t1)
 
         desc1 = QLabel(
-            "采用指数缓出（Ease-Out）曲线：拖动瞬间快速响应保持跟手感，接近目标亮度或色温时非线性柔和收尾。"
+            L(
+                "采用指数缓出（Ease-Out）曲线：手动拖动或按快捷键时快速响应保持跟手感，接近目标亮度或色温时柔和收尾。",
+                "Exponential ease-out curve keeps sliders and hotkeys crisp while softly decelerating into the target level.",
+            )
         )
         desc1.setObjectName("Muted")
         desc1.setWordWrap(True)
         c1.addWidget(desc1)
 
-        self.smooth_cb = QCheckBox("启用非线性平滑过渡")
+        self.smooth_cb = QCheckBox(L("启用非线性平滑过渡", "Enable smooth non-linear transitions"))
         self.smooth_cb.setChecked(tr.enabled)
         self.smooth_cb.toggled.connect(self._on_transition_changed)
         c1.addWidget(self.smooth_cb)
 
         tau_row = QHBoxLayout()
-        tau_row.addWidget(QLabel("平滑时间常数:"))
+        tau_row.addWidget(QLabel(L("手动平滑时间常数:", "Manual Smoothing Time:")))
         self.tau_slider = QSlider(Qt.Orientation.Horizontal)
         self.tau_slider.setRange(40, 260)
         self.tau_slider.setValue(int(round(tr.time_constant_sec * 1000)))
         self.tau_val_lbl = QLabel(f"{int(round(tr.time_constant_sec * 1000))} ms")
-        self.tau_val_lbl.setFixedWidth(54)
+        self.tau_val_lbl.setFixedWidth(56)
         self.tau_slider.valueChanged.connect(self._on_transition_changed)
         tau_row.addWidget(self.tau_slider, 1)
         tau_row.addWidget(self.tau_val_lbl)
@@ -1064,7 +1193,11 @@ class SettingsWindow(QWidget):
 
         preset_row = QHBoxLayout()
         preset_row.setSpacing(8)
-        for label, ms in (("灵敏 (75ms)", 75), ("均衡 (120ms)", 120), ("柔和 (190ms)", 190)):
+        for label, ms in (
+            (L("灵敏 (75ms)", "Snappy (75ms)"), 75),
+            (L("均衡 (120ms)", "Balanced (120ms)"), 120),
+            (L("柔和 (190ms)", "Soft (190ms)"), 190),
+        ):
             b = QPushButton(label)
             b.clicked.connect(lambda _=False, v=ms: self.tau_slider.setValue(v))
             preset_row.addWidget(b)
@@ -1072,12 +1205,12 @@ class SettingsWindow(QWidget):
         c1.addLayout(preset_row)
 
         ddc_row = QHBoxLayout()
-        ddc_row.addWidget(QLabel("硬件 DDC/CI 刷新间隔:"))
+        ddc_row.addWidget(QLabel(L("硬件 DDC/CI 刷新间隔:", "Hardware DDC/CI Write Interval:")))
         self.ddc_combo = QComboBox()
-        self.ddc_combo.addItem("极快 (25 ms)", 25)
-        self.ddc_combo.addItem("流畅推荐 (38 ms)", 38)
-        self.ddc_combo.addItem("平稳防闪烁 (65 ms)", 65)
-        self.ddc_combo.addItem("保守兼容 (100 ms)", 100)
+        self.ddc_combo.addItem(L("极快 (25 ms)", "Fastest (25 ms)"), 25)
+        self.ddc_combo.addItem(L("流畅推荐 (38 ms)", "Fluid Recommended (38 ms)"), 38)
+        self.ddc_combo.addItem(L("平稳防闪烁 (65 ms)", "Anti-Flicker (65 ms)"), 65)
+        self.ddc_combo.addItem(L("保守兼容 (100 ms)", "Conservative (100 ms)"), 100)
         best_idx = 1
         for i in range(self.ddc_combo.count()):
             if self.ddc_combo.itemData(i) == tr.ddc_interval_ms:
@@ -1090,16 +1223,84 @@ class SettingsWindow(QWidget):
         c1.addLayout(ddc_row)
         layout.addWidget(card1)
 
+        # Card 1B: Imperceptible Adaptive Fade Speed
+        card_fade = QFrame()
+        card_fade.setObjectName("Card")
+        cf = QVBoxLayout(card_fade)
+        cf.setContentsMargins(14, 12, 14, 12)
+        cf.setSpacing(10)
+
+        tf = QLabel(L("科学/自动调光无感缓动速度", "Imperceptible Adaptive Glide Speed"))
+        tf.setObjectName("SectionTitle")
+        cf.addWidget(tf)
+
+        df = QLabel(
+            L(
+                "限制科学自适应与时间计划自动调光时的最大变化速率，让亮度与色温在注视屏幕时如自然光般缓慢滑移、避免阶梯感；手动拖动滑块和快捷键不受限。",
+                "Caps the max slew rate during automatic/scientific brightness & warmth changes so your eyes adapt seamlessly without visible steps. Manual controls stay instant.",
+            )
+        )
+        df.setObjectName("Muted")
+        df.setWordWrap(True)
+        cf.addWidget(df)
+
+        fade_row = QHBoxLayout()
+        fade_row.addWidget(QLabel(L("自动最大变化速率:", "Max Auto Glide Rate:")))
+        self.ad_fade_slider = QSlider(Qt.Orientation.Horizontal)
+        self.ad_fade_slider.setRange(5, 100)  # 0.5 %/s .. 10.0 %/s
+        fade_tenths = max(5, min(100, int(round(tr.adaptive_fade_rate * 10))))
+        self.ad_fade_slider.setValue(fade_tenths)
+        self.ad_fade_lbl = QLabel(f"{fade_tenths / 10.0:.1f} %/s")
+        self.ad_fade_lbl.setFixedWidth(64)
+        self.ad_fade_slider.valueChanged.connect(self._on_transition_changed)
+        fade_row.addWidget(self.ad_fade_slider, 1)
+        fade_row.addWidget(self.ad_fade_lbl)
+        cf.addLayout(fade_row)
+
+        fp_row = QHBoxLayout()
+        fp_row.setSpacing(8)
+        for label, tenths in (
+            (L("极柔无感 (0.8%/s)", "Ultra-Gentle (0.8%/s)"), 8),
+            (L("无感推荐 (1.2%/s)", "Imperceptible (1.2%/s)"), 12),
+            (L("温和过渡 (3.0%/s)", "Moderate (3.0%/s)"), 30),
+            (L("快速响应 (8.0%/s)", "Brisk (8.0%/s)"), 80),
+        ):
+            fb = QPushButton(label)
+            fb.clicked.connect(lambda _=False, v=tenths: self.ad_fade_slider.setValue(v))
+            fp_row.addWidget(fb)
+        fp_row.addStretch(1)
+        cf.addLayout(fp_row)
+        layout.addWidget(card_fade)
+
+        # Card 2: Language, Autostart & Panel Pin
         card2 = QFrame()
         card2.setObjectName("Card")
         c2 = QVBoxLayout(card2)
         c2.setContentsMargins(14, 12, 14, 12)
         c2.setSpacing(10)
-        t2 = QLabel("通用与系统集成")
+        t2 = QLabel(L("语言与系统集成", "Language & System Integration"))
         t2.setObjectName("SectionTitle")
         c2.addWidget(t2)
 
-        self.autostart_cb = QCheckBox("开机自动启动（登录 Windows 后静默驻留系统托盘，无需管理员权限）")
+        lang_row = QHBoxLayout()
+        lang_row.addWidget(QLabel(L("界面语言 / Language:", "Language / 界面语言:")))
+        self.lang_combo = QComboBox()
+        self.lang_combo.addItem("简体中文（默认）", LANG_ZH)
+        self.lang_combo.addItem("English", LANG_EN)
+        l_idx = self.lang_combo.findData(get_language())
+        if l_idx >= 0:
+            self.lang_combo.setCurrentIndex(l_idx)
+        self.lang_combo.currentIndexChanged.connect(self._on_language_selected)
+        lang_row.addWidget(self.lang_combo)
+        lang_row.addStretch(1)
+        c2.addLayout(lang_row)
+
+        self.autostart_cb = QCheckBox(
+            L(
+                "开机自动启动（登录 Windows 后静默驻留系统托盘，无需管理员权限）",
+                "Launch on Windows startup (minimized to system tray, no admin rights needed)",
+            )
+        )
         self._refresh_autostart_checkbox()
         self.autostart_cb.toggled.connect(self._on_autostart_toggled)
         c2.addWidget(self.autostart_cb)
@@ -1108,7 +1309,12 @@ class SettingsWindow(QWidget):
         self.autostart_status.setObjectName("Muted")
         c2.addWidget(self.autostart_status)
 
-        self.pin_cb = QCheckBox("固定调光面板（点击屏幕其他区域时不自动收起）")
+        self.pin_cb = QCheckBox(
+            L(
+                "固定调光面板（点击屏幕其他区域时不自动收起）",
+                "Pin dimming flyout (do not auto-hide when clicking elsewhere)",
+            )
+        )
         self.pin_cb.setChecked(self.manager.config.pin_panel)
         self.pin_cb.toggled.connect(self._on_pin_changed)
         c2.addWidget(self.pin_cb)
@@ -1116,6 +1322,17 @@ class SettingsWindow(QWidget):
 
         layout.addStretch(1)
         return page
+
+    def _on_language_selected(self) -> None:
+        new_lang = str(self.lang_combo.currentData() or LANG_ZH)
+        if new_lang == get_language():
+            return
+        self.manager.config.language = new_lang
+        self.manager.config_store.save()
+        set_language(new_lang)
+        cur_page = self.nav.currentRow()
+        self._build_all_ui(initial_page=cur_page)
+        self.language_changed.emit(new_lang)
 
     def _refresh_autostart_checkbox(self) -> None:
         self.autostart_cb.blockSignals(True)
@@ -1128,10 +1345,16 @@ class SettingsWindow(QWidget):
         ok = set_autostart_enabled(checked)
         if ok:
             self.autostart_status.setObjectName("SuccessText")
-            self.autostart_status.setText("✓ 已开启开机自启（静默托盘运行）。" if checked else "✓ 已关闭开机自启。")
+            self.autostart_status.setText(
+                L("✓ 已开启开机自启（静默托盘运行）。", "✓ Startup launch enabled (minimized to tray).")
+                if checked
+                else L("✓ 已关闭开机自启。", "✓ Startup launch disabled.")
+            )
         else:
             self.autostart_status.setObjectName("ErrorText")
-            self.autostart_status.setText("写入当前用户启动项失败，请检查安全软件拦截。")
+            self.autostart_status.setText(
+                L("写入当前用户启动项失败，请检查安全软件拦截。", "Failed to update HKCU startup registry entry.")
+            )
             self._refresh_autostart_checkbox()
         self.autostart_status.style().unpolish(self.autostart_status)
         self.autostart_status.style().polish(self.autostart_status)
@@ -1140,10 +1363,13 @@ class SettingsWindow(QWidget):
         ms = self.tau_slider.value()
         self.tau_val_lbl.setText(f"{ms} ms")
         ddc_ms = int(self.ddc_combo.currentData() or 38)
+        fade_rate = self.ad_fade_slider.value() / 10.0
+        self.ad_fade_lbl.setText(f"{fade_rate:.1f} %/s")
         self.manager.update_transition_settings(
             enabled=self.smooth_cb.isChecked(),
             time_constant_sec=ms / 1000.0,
             ddc_interval_ms=ddc_ms,
+            adaptive_fade_rate=fade_rate,
         )
 
     def _on_pin_changed(self, checked: bool) -> None:
@@ -1152,7 +1378,9 @@ class SettingsWindow(QWidget):
 
     # ---------------- Page 4: Hotkeys, Tray Wheel & Extensible Plugins ----------------
     def _build_hotkeys_page(self) -> QWidget:
-        page, layout = self._make_scroll_page("快捷键、托盘滚轮与生态扩展接口")
+        page, layout = self._make_scroll_page(
+            L("快捷键、托盘滚轮与生态扩展接口", "Hotkeys, Tray Wheel & Extensible Plugins")
+        )
         hk = self.manager.config.hotkeys
 
         card = QFrame()
@@ -1161,7 +1389,9 @@ class SettingsWindow(QWidget):
         c.setContentsMargins(14, 12, 14, 12)
         c.setSpacing(10)
 
-        self.hk_enable_cb = QCheckBox("启用全局快捷键（支持长按连续平滑调光）")
+        self.hk_enable_cb = QCheckBox(
+            L("启用全局快捷键（支持长按连续平滑调光）", "Enable global hotkeys (hold key for continuous dimming)")
+        )
         self.hk_enable_cb.setChecked(hk.enabled)
         c.addWidget(self.hk_enable_cb)
 
@@ -1170,9 +1400,9 @@ class SettingsWindow(QWidget):
         self.hk_toggle_edit = HotkeyCaptureEdit(hk.toggle_panel)
 
         self._hk_edits = {
-            "增加亮度": self.hk_up_edit,
-            "降低亮度": self.hk_down_edit,
-            "显示/隐藏面板": self.hk_toggle_edit,
+            L("增加亮度", "Brightness Up"): self.hk_up_edit,
+            L("降低亮度", "Brightness Down"): self.hk_down_edit,
+            L("显示/隐藏面板", "Toggle Panel"): self.hk_toggle_edit,
         }
 
         hk_grid = QGridLayout()
@@ -1186,8 +1416,12 @@ class SettingsWindow(QWidget):
         c.addLayout(hk_grid)
 
         hint = QLabel(
-            "点击输入框后直接按下键盘组合键即可录制（Backspace 清空禁用，Esc 取消）。"
-            "呼出面板后可用方向键 ←/→ 按物理位置选屏、0/1-9 直选、↑/↓ 调亮度。"
+            L(
+                "点击输入框后直接按下键盘组合键即可录制（Backspace 清空禁用，Esc 取消）。"
+                "呼出面板后可用方向键 ←/→ 按物理位置选屏、0/1-9 直选、↑/↓ 调亮度。",
+                "Click a field and press your desired key combination (Backspace clears, Esc cancels). "
+                "When the flyout is open, use ←/→ for spatial selection, 0/1–9 direct pick, and ↑/↓ to dim.",
+            )
         )
         hint.setObjectName("Muted")
         hint.setWordWrap(True)
@@ -1197,14 +1431,14 @@ class SettingsWindow(QWidget):
         opt_grid.setHorizontalSpacing(10)
         opt_grid.setVerticalSpacing(8)
 
-        opt_grid.addWidget(QLabel("快捷键步进:"), 0, 0)
+        opt_grid.addWidget(QLabel(L("快捷键步进:", "Hotkey Step:")), 0, 0)
         self.hk_step_spin = StepperSpinBox()
         self.hk_step_spin.setRange(1, 25)
         self.hk_step_spin.setSuffix("%")
         self.hk_step_spin.setValue(hk.step_percent)
         opt_grid.addWidget(self.hk_step_spin, 0, 1)
 
-        self.wheel_cb = QCheckBox("托盘图标悬停滚轮调光（步进）:")
+        self.wheel_cb = QCheckBox(L("托盘图标悬停滚轮调光（步进）:", "Tray icon hover scroll dimming (step):"))
         self.wheel_cb.setChecked(hk.tray_wheel_enabled)
         opt_grid.addWidget(self.wheel_cb, 1, 0)
         self.wheel_step_spin = StepperSpinBox()
@@ -1215,12 +1449,19 @@ class SettingsWindow(QWidget):
         opt_grid.setColumnStretch(2, 1)
         c.addLayout(opt_grid)
 
-        wheel_tip = QLabel("提示：若图标被 Windows 11 折叠在任务栏「^」抽屉中，将其拖出固定到任务栏即可直接悬停滚轮调光。")
+        wheel_tip = QLabel(
+            L(
+                "提示：若图标被 Windows 11 折叠在任务栏「^」抽屉中，将其拖出固定到任务栏即可直接悬停滚轮调光。",
+                "Tip: If Windows 11 hides the tray icon inside the '^' overflow menu, drag it onto the taskbar to scroll directly over it.",
+            )
+        )
         wheel_tip.setObjectName("Muted")
         wheel_tip.setWordWrap(True)
         c.addWidget(wheel_tip)
 
-        self.osd_cb = QCheckBox("快捷键或滚轮调光时显示屏幕底部悬浮 OSD 亮度条")
+        self.osd_cb = QCheckBox(
+            L("快捷键或滚轮调光时显示屏幕底部悬浮 OSD 亮度条", "Show floating bottom-center OSD pill on hotkey/wheel dimming")
+        )
         self.osd_cb.setChecked(hk.show_osd)
         c.addWidget(self.osd_cb)
 
@@ -1231,12 +1472,12 @@ class SettingsWindow(QWidget):
 
         btn_row = QHBoxLayout()
         btn_row.setSpacing(8)
-        reset_hk_btn = QPushButton("恢复默认快捷键")
+        reset_hk_btn = QPushButton(L("恢复默认快捷键", "Restore Default Hotkeys"))
         reset_hk_btn.clicked.connect(self._reset_default_hotkeys)
         btn_row.addWidget(reset_hk_btn)
 
         btn_row.addStretch(1)
-        self.apply_hk_btn = QPushButton("应用并保存快捷键")
+        self.apply_hk_btn = QPushButton(L("应用并保存快捷键", "Apply & Save Hotkeys"))
         self.apply_hk_btn.setObjectName("PrimaryBtn")
         self.apply_hk_btn.clicked.connect(self._apply_hotkey_settings)
         btn_row.addWidget(self.apply_hk_btn)
@@ -1248,7 +1489,12 @@ class SettingsWindow(QWidget):
         ec = QVBoxLayout(ext_card)
         ec.setContentsMargins(14, 12, 14, 12)
         ec.setSpacing(6)
-        et = QLabel("已注册输入、智能家居与健康视觉扩展接口（面向未来开发 / PR）")
+        et = QLabel(
+            L(
+                "已注册输入、智能家居与健康视觉扩展接口（面向未来开发 / PR）",
+                "Registered Input, Smart Home & Vision Wellness Extension Interfaces (PR-Ready)",
+            )
+        )
         et.setObjectName("SectionTitle")
         ec.addWidget(et)
         self.providers_box = QVBoxLayout()
@@ -1268,7 +1514,9 @@ class SettingsWindow(QWidget):
         if errors:
             lines = [f"• {lbl}: {msg}" for lbl, msg in errors.items()]
             self.hk_status_lbl.setObjectName("ErrorText")
-            self.hk_status_lbl.setText("快捷键校验未通过：\n" + "\n".join(lines))
+            self.hk_status_lbl.setText(
+                L("快捷键校验未通过：\n", "Shortcut validation failed:\n") + "\n".join(lines)
+            )
             self.hk_status_lbl.style().unpolish(self.hk_status_lbl)
             self.hk_status_lbl.style().polish(self.hk_status_lbl)
             self.apply_hk_btn.setEnabled(False)
@@ -1314,10 +1562,12 @@ class SettingsWindow(QWidget):
 
         if failed:
             self.hk_status_lbl.setObjectName("ErrorText")
-            self.hk_status_lbl.setText("系统注册冲突：" + "；".join(failed))
+            self.hk_status_lbl.setText(
+                L("系统注册冲突：", "OS registration conflict: ") + "; ".join(failed)
+            )
         else:
             self.hk_status_lbl.setObjectName("SuccessText")
-            self.hk_status_lbl.setText("✓ 快捷键已生效并保存。")
+            self.hk_status_lbl.setText(L("✓ 快捷键已生效并保存。", "✓ Hotkeys saved and active."))
         self.hk_status_lbl.style().unpolish(self.hk_status_lbl)
         self.hk_status_lbl.style().polish(self.hk_status_lbl)
 
@@ -1335,14 +1585,24 @@ class SettingsWindow(QWidget):
         if self.input_manager is not None:
             for p in self.input_manager.list_providers():
                 entries.append(
-                    (p.display_name, "运行中" if p.is_running else "预留 / 待扩展", p.description)
+                    (
+                        p.display_name,
+                        L("运行中", "Active") if p.is_running else L("预留 / 待扩展", "Reserved / PR-Ready"),
+                        p.description,
+                    )
                 )
 
         sh = WebhookSmartHomeProvider(self.manager.config.adaptive.smart_home_webhook_url)
-        entries.append((sh.display_name, "已配置" if sh.is_enabled() else "预留 / 待扩展", sh.description))
+        entries.append(
+            (
+                sh.display_name,
+                L("已配置", "Configured") if sh.is_enabled() else L("预留 / 待扩展", "Reserved / PR-Ready"),
+                sh.description,
+            )
+        )
 
         vw = VisionWellnessStub()
-        entries.append((vw.display_name, "预留 / 待扩展", vw.description))
+        entries.append((vw.display_name, L("预留 / 待扩展", "Reserved / PR-Ready"), vw.description))
 
         for name, status, desc in entries:
             lbl = QLabel(f"• {name} [{status}]\n   {desc}")
@@ -1352,7 +1612,9 @@ class SettingsWindow(QWidget):
 
     # ---------------- Page 5: Diagnostics & Logs ----------------
     def _build_diag_page(self) -> QWidget:
-        page, layout = self._make_scroll_page("多显卡诊断与调试日志")
+        page, layout = self._make_scroll_page(
+            L("多显卡诊断与调试日志", "Multi-GPU Diagnostics & Debug Logs")
+        )
 
         self.diag_text = QPlainTextEdit()
         self.diag_text.setReadOnly(True)
@@ -1362,15 +1624,15 @@ class SettingsWindow(QWidget):
 
         btn_row = QHBoxLayout()
         btn_row.setSpacing(8)
-        refresh_btn = QPushButton("刷新诊断报告")
+        refresh_btn = QPushButton(L("刷新诊断报告", "Refresh Report"))
         refresh_btn.clicked.connect(self._refresh_diagnostics)
         btn_row.addWidget(refresh_btn)
 
-        copy_btn = QPushButton("复制诊断文本")
+        copy_btn = QPushButton(L("复制诊断文本", "Copy Report"))
         copy_btn.clicked.connect(self._copy_diagnostics)
         btn_row.addWidget(copy_btn)
 
-        open_log_btn = QPushButton("打开日志目录")
+        open_log_btn = QPushButton(L("打开日志目录", "Open Log Folder"))
         open_log_btn.setObjectName("PrimaryBtn")
         open_log_btn.clicked.connect(self._open_logs)
         btn_row.addWidget(open_log_btn)
@@ -1385,17 +1647,23 @@ class SettingsWindow(QWidget):
         full_text, report_path = export_diagnose_report(self.manager)
         ec_kelvin = eye_care_strength_to_kelvin(self.manager.eye_care_strength)
         ec_note = (
-            f"全局护眼均值: {self.manager.eye_care_strength}% ({ec_kelvin}K)"
-            + (" [已暂停]" if self.manager.eye_care_paused else "")
-            + f" | 自动模式: {self.manager.config.adaptive.mode}"
+            f"{L('全局护眼均值', 'Global Avg Eye Care')}: {self.manager.eye_care_strength}% ({ec_kelvin}K)"
+            + (L(" [已暂停]", " [Paused]") if self.manager.eye_care_paused else "")
+            + f" | {L('自动模式', 'Adaptive Mode')}: {self.manager.config.adaptive.mode}"
         )
         self.diag_text.setPlainText(
-            f"{full_text}\n{ec_note}\n配置文件: {self.manager.config_store.path}\n诊断文件: {report_path}"
+            f"{full_text}\n{ec_note}\n"
+            f"{L('配置文件', 'Config File')}: {self.manager.config_store.path}\n"
+            f"{L('诊断文件', 'Report File')}: {report_path}"
         )
 
     def _copy_diagnostics(self) -> None:
         QApplication.clipboard().setText(self.diag_text.toPlainText())
-        QMessageBox.information(self, "已复制", "诊断报告已复制到剪贴板。")
+        QMessageBox.information(
+            self,
+            L("已复制", "Copied"),
+            L("诊断报告已复制到剪贴板。", "Diagnostic report copied to clipboard."),
+        )
 
     @staticmethod
     def _open_logs() -> None:
@@ -1405,9 +1673,8 @@ class SettingsWindow(QWidget):
 
     # ---------------- Page 6: About, GitHub, Sponsor & One-Click Issue Feedback ----------------
     def _build_about_page(self) -> QWidget:
-        page, layout = self._make_scroll_page("关于 Lumina Control")
+        page, layout = self._make_scroll_page(L("关于 Lumina Control", "About Lumina Control"))
 
-        # Brand hero card
         hero = QFrame()
         hero.setObjectName("Card")
         hl = QHBoxLayout(hero)
@@ -1426,8 +1693,12 @@ class SettingsWindow(QWidget):
         info_v.addWidget(name_lbl)
 
         desc_lbl = QLabel(
-            f"跨显卡多显示器亮度与科学护眼控制中心（{APP_LICENSE}）\n"
-            "支持异构显卡统一调光、非线性平滑过渡、分屏护眼色温、权威昼夜节律自适应模型与插件化扩展。"
+            L(
+                f"跨显卡多显示器亮度与科学护眼控制中心（{APP_LICENSE}）\n"
+                "支持异构显卡统一调光、无感平滑过渡、分屏护眼色温、权威昼夜节律自适应模型与插件化扩展。",
+                f"Cross-GPU Multi-Display Brightness & Scientific Eye-Care Control Center ({APP_LICENSE})\n"
+                "Unified heterogeneous-GPU dimming, imperceptible transitions, per-monitor eye care, research-backed adaptive lighting, and extensible plugins.",
+            )
         )
         desc_lbl.setObjectName("Muted")
         desc_lbl.setWordWrap(True)
@@ -1435,20 +1706,23 @@ class SettingsWindow(QWidget):
         hl.addLayout(info_v, 1)
         layout.addWidget(hero)
 
-        # Open-source & Feedback card
         fb_card = QFrame()
         fb_card.setObjectName("Card")
         fv = QVBoxLayout(fb_card)
         fv.setContentsMargins(14, 12, 14, 12)
         fv.setSpacing(8)
 
-        ft = QLabel("开源仓库与一键日志反馈")
+        ft = QLabel(L("开源仓库与一键日志反馈", "Open-Source Repository & One-Click Log Feedback"))
         ft.setObjectName("SectionTitle")
         fv.addWidget(ft)
 
         fdesc = QLabel(
-            "遇到问题或有功能建议？点击「一键打包日志并创建 GitHub Issue」会自动打包调试日志、多显卡诊断与脱敏配置（自动清除 Webhook 密钥），"
-            "并在资源管理器中为您选中该压缩包，同时跳转到预填好环境信息的 GitHub Issue 页面，直接拖入附件即可提交。"
+            L(
+                "遇到问题或有功能建议？点击「一键打包日志并创建 GitHub Issue」会自动打包调试日志、多显卡诊断与脱敏配置（自动清除 Webhook 密钥），"
+                "并在资源管理器中为您选中该压缩包，同时跳转到预填好环境信息的 GitHub Issue 页面，直接拖入附件即可提交。",
+                "Found a bug or have a feature idea? Click 'Bundle Logs & Open GitHub Issue' to package debug logs, multi-GPU diagnostics, and sanitized config "
+                "(webhook secrets redacted), highlight the zip in Explorer, and open a pre-filled GitHub Issue ready for drag-and-drop upload.",
+            )
         )
         fdesc.setObjectName("Muted")
         fdesc.setWordWrap(True)
@@ -1456,11 +1730,13 @@ class SettingsWindow(QWidget):
 
         fbtn_row = QHBoxLayout()
         fbtn_row.setSpacing(8)
-        gh_btn = QPushButton("访问 GitHub 仓库")
+        gh_btn = QPushButton(L("访问 GitHub 仓库", "Visit GitHub Repo"))
         gh_btn.clicked.connect(lambda: webbrowser.open(GITHUB_REPO_URL))
         fbtn_row.addWidget(gh_btn)
 
-        issue_btn = QPushButton("一键打包日志并反馈 (GitHub Issue)")
+        issue_btn = QPushButton(
+            L("一键打包日志并反馈 (GitHub Issue)", "Bundle Logs & Open GitHub Issue")
+        )
         issue_btn.setObjectName("PrimaryBtn")
         issue_btn.clicked.connect(self._on_one_click_feedback)
         fbtn_row.addWidget(issue_btn)
@@ -1468,26 +1744,28 @@ class SettingsWindow(QWidget):
         fv.addLayout(fbtn_row)
         layout.addWidget(fb_card)
 
-        # Sponsor card
         sp_card = QFrame()
         sp_card.setObjectName("Card")
         sv = QVBoxLayout(sp_card)
         sv.setContentsMargins(14, 12, 14, 12)
         sv.setSpacing(8)
 
-        st = QLabel("赞赏与支持开发")
+        st = QLabel(L("赞赏与支持开发", "Sponsor & Support"))
         st.setObjectName("SectionTitle")
         sv.addWidget(st)
 
         sdesc = QLabel(
-            "Lumina Control 坚持免费、开源、无广告、尊重隐私。如果它让您的多屏工作和眼睛更舒适，欢迎给仓库点个 Star 或请作者喝杯咖啡！"
+            L(
+                "Lumina Control 坚持免费、开源、无广告、尊重隐私。如果它让您的多屏工作和眼睛更舒适，欢迎给仓库点个 Star 或请作者喝杯咖啡！",
+                "Lumina Control is free, open-source, ad-free, and privacy-respecting. If it makes your multi-monitor workspace easier on the eyes, consider starring the repo or buying the author a coffee!",
+            )
         )
         sdesc.setObjectName("Muted")
         sdesc.setWordWrap(True)
         sv.addWidget(sdesc)
 
         sp_row = QHBoxLayout()
-        sp_btn = QPushButton("☕ 打赏支持作者")
+        sp_btn = QPushButton(L("☕ 打赏支持作者", "☕ Sponsor Author"))
         sp_btn.clicked.connect(self._on_sponsor_clicked)
         sp_row.addWidget(sp_btn)
         sp_row.addStretch(1)
@@ -1501,17 +1779,24 @@ class SettingsWindow(QWidget):
         bundle, _url = open_feedback_issue(self.manager)
         QMessageBox.information(
             self,
-            "已打包日志并打开反馈页面",
-            f"已生成隐私脱敏后的诊断日志包：\n{bundle}\n\n"
-            "系统已自动打开文件所在位置并跳转到 GitHub 新建 Issue 页面，您只需将该 zip 文件拖入浏览器编辑框即可提交！",
+            L("已打包日志并打开反馈页面", "Feedback Bundle Ready"),
+            L(
+                f"已生成脱敏后的诊断日志包：\n{bundle}\n\n"
+                "系统已自动打开文件所在位置并跳转到 GitHub 新建 Issue 页面，您只需将该 zip 文件拖入浏览器编辑框即可提交！",
+                f"Created sanitized diagnostic bundle:\n{bundle}\n\n"
+                "Explorer has opened to the zip file and GitHub's new issue form is open in your browser — just drag and drop the zip to attach!",
+            ),
         )
 
     def _on_sponsor_clicked(self) -> None:
         ans = QMessageBox.information(
             self,
-            "感谢支持 Lumina Control",
-            f"感谢您的认可与支持！\n\n点击确定将打开项目的赞助说明页：\n{SPONSOR_URL}\n\n"
-            "（开发者可在 src/lumina_control/feedback.py 中替换为您自己的 GitHub / 赞赏页面链接。）",
+            L("感谢支持 Lumina Control", "Thank You for Supporting Lumina Control"),
+            L(
+                f"感谢您的认可与支持！\n\n点击确定将打开项目的赞助说明页：\n{SPONSOR_URL}\n\n"
+                "（开发者可在 src/lumina_control/feedback.py 中替换为您自己的 GitHub / 赞赏页面链接。）",
+                f"Thank you for your support!\n\nClick OK to open the project sponsor page:\n{SPONSOR_URL}",
+            ),
             QMessageBox.StandardButton.Ok | QMessageBox.StandardButton.Cancel,
         )
         if ans == QMessageBox.StandardButton.Ok:

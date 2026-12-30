@@ -15,6 +15,7 @@ from .backends.overlay_backend import OverlayBackend, OverlayHook
 from .backends.sbc_backend import DdcCiBackend, WmiBackend, query_sbc_monitors
 from .backends.win_enum import enumerate_windows_displays
 from .config import AppConfig, ConfigStore, MonitorCalibration
+from .i18n import L
 from .models import BackendKind, MonitorInfo, RawWinDisplay
 from .transition import SmoothTransitionEngine
 
@@ -173,6 +174,14 @@ class DisplayManager:
     def current_kelvin(self) -> int:
         return 6500 if self._eye_care_paused else eye_care_strength_to_kelvin(self._eye_care_strength)
 
+    def _adaptive_glide_params(self, source: str) -> tuple[Optional[float], Optional[float]]:
+        """Return slow, imperceptible (tau, max_rate_per_sec) for adaptive auto-adjustments."""
+        if source != "adaptive":
+            return None, None
+        rate = max(0.3, min(15.0, float(self.config.transition.adaptive_fade_rate)))
+        tau = max(1.2, min(8.0, 4.2 / max(0.4, rate)))
+        return tau, rate
+
     def set_monitor_eye_care(
         self,
         monitor_id: str,
@@ -202,8 +211,16 @@ class DisplayManager:
             target_val = 0.0 if self._eye_care_paused else float(clamped)
 
         track_id = f"{_EYE_CARE_PREFIX}{monitor_id}"
+        tau_ov, rate_cap = self._adaptive_glide_params(source)
         if async_dispatch and self._transition._worker is not None:
-            self._transition.set_target(track_id, target_val, is_hardware=False, instant=instant)
+            self._transition.set_target(
+                track_id,
+                target_val,
+                is_hardware=False,
+                instant=instant,
+                tau_override=tau_ov,
+                max_rate_per_sec=rate_cap,
+            )
             ok = True
         else:
             ok = self._apply_monitor_eye_care_now(monitor_id, target_val)
@@ -240,10 +257,18 @@ class DisplayManager:
                     mon.eye_care_strength = clamped
                     self.config.get_monitor_settings(mon.stable_key).eye_care_strength = clamped
 
+        tau_ov, rate_cap = self._adaptive_glide_params(source)
         for mid in mids:
             track_id = f"{_EYE_CARE_PREFIX}{mid}"
             if async_dispatch and self._transition._worker is not None:
-                self._transition.set_target(track_id, target_val, is_hardware=False, instant=instant)
+                self._transition.set_target(
+                    track_id,
+                    target_val,
+                    is_hardware=False,
+                    instant=instant,
+                    tau_override=tau_ov,
+                    max_rate_per_sec=rate_cap,
+                )
             else:
                 self._apply_monitor_eye_care_now(mid, target_val)
                 self._transition.sync_monitor(track_id, target_val, is_hardware=False)
@@ -535,6 +560,7 @@ class DisplayManager:
         enabled: Optional[bool] = None,
         time_constant_sec: Optional[float] = None,
         ddc_interval_ms: Optional[int] = None,
+        adaptive_fade_rate: Optional[float] = None,
         save: bool = True,
     ) -> None:
         tr = self.config.transition
@@ -544,6 +570,8 @@ class DisplayManager:
             tr.time_constant_sec = max(0.02, min(0.5, float(time_constant_sec)))
         if ddc_interval_ms is not None:
             tr.ddc_interval_ms = max(15, min(200, int(ddc_interval_ms)))
+        if adaptive_fade_rate is not None:
+            tr.adaptive_fade_rate = max(0.3, min(15.0, float(adaptive_fade_rate)))
         self._transition.configure(
             enabled=tr.enabled,
             time_constant_sec=tr.time_constant_sec,
@@ -595,6 +623,7 @@ class DisplayManager:
         async_dispatch: bool = True,
         instant: bool = False,
         source: str = "ui",
+        _glide_source: Optional[str] = None,
     ) -> bool:
         """Set logical brightness [0..100] for one monitor with smooth transition."""
         clamped = max(0, min(100, int(round(value))))
@@ -606,9 +635,15 @@ class DisplayManager:
             target_out = mon.calibration.map_input_to_output(clamped)
             is_hw = mon.active_backend.is_hardware
 
+        tau_ov, rate_cap = self._adaptive_glide_params(_glide_source or source)
         if async_dispatch and self._transition._worker is not None:
             self._transition.set_target(
-                monitor_id, target_out, is_hardware=is_hw, instant=instant
+                monitor_id,
+                target_out,
+                is_hardware=is_hw,
+                instant=instant,
+                tau_override=tau_ov,
+                max_rate_per_sec=rate_cap,
             )
             ok = True
         else:
@@ -637,6 +672,7 @@ class DisplayManager:
                 async_dispatch=async_dispatch,
                 instant=instant,
                 source="ui",
+                _glide_source=source,
             )
             updated[mon.monitor_id] = clamped
         if source != "ui" and updated:
@@ -713,27 +749,30 @@ class DisplayManager:
         """Return a human-readable diagnostic report of all detected GPUs and monitors."""
         mons = self.list_monitors(include_hidden=True)
         if not mons:
-            return "未检测到任何活动显示器。"
-        lines = [f"共检测到 {len(mons)} 台活动显示器：", ""]
+            return L("未检测到任何活动显示器。", "No active displays detected.")
+        lines = [L(f"共检测到 {len(mons)} 台活动显示器：", f"Detected {len(mons)} active display(s):"), ""]
         for i, m in enumerate(mons, 1):
             avail = ", ".join(k.label for k in m.available_backends)
-            primary_tag = " [主屏]" if m.is_primary else ""
-            hidden_tag = " [已隐藏]" if m.hidden else ""
+            primary_tag = L(" [主屏]", " [Primary]") if m.is_primary else ""
+            hidden_tag = L(" [已隐藏]", " [Hidden]") if m.hidden else ""
             lines.append(f"{i}. {m.display_name}{primary_tag}{hidden_tag}")
             if m.edid_name:
-                lines.append(f"   EDID 型号: {m.edid_name}")
-            lines.append(f"   显卡驱动: {m.gpu_name}")
+                lines.append(f"   {L('EDID 型号', 'EDID Model')}: {m.edid_name}")
+            lines.append(f"   {L('显卡驱动', 'GPU Adapter')}: {m.gpu_name}")
             lines.append(
-                f"   系统设备: {m.device_name} | 区域: ({m.rect.left}, {m.rect.top}, {m.rect.width}x{m.rect.height})"
+                f"   {L('系统设备', 'Device')}: {m.device_name} | {L('区域', 'Bounds')}: "
+                f"({m.rect.left}, {m.rect.top}, {m.rect.width}x{m.rect.height})"
             )
-            lines.append(f"   标识信息: UID={m.uid or '-'} | Serial={m.serial or '-'} | Key={m.stable_key}")
+            lines.append(f"   {L('标识信息', 'Identity')}: UID={m.uid or '-'} | Serial={m.serial or '-'} | Key={m.stable_key}")
             lines.append(
-                f"   当前模式: {m.active_backend.label} | 逻辑亮度: {m.brightness}% "
-                f"(校准输出区间: {m.calibration.min_output:.0f}%..{m.calibration.max_output:.0f}%, 中点 {m.calibration.mid_output:.0f}%)"
+                f"   {L('当前模式', 'Active Mode')}: {m.active_backend.label} | "
+                f"{L('逻辑亮度', 'Logical Brightness')}: {m.brightness}% "
+                f"({L('校准输出区间', 'Calibrated Range')}: {m.calibration.min_output:.0f}%..{m.calibration.max_output:.0f}%, "
+                f"{L('中点', 'Mid')} {m.calibration.mid_output:.0f}%)"
             )
-            lines.append(f"   可用模式: {avail}")
+            lines.append(f"   {L('可用模式', 'Available Modes')}: {avail}")
             if m.diagnostic_notes:
-                lines.append(f"   诊断备注: {'; '.join(m.diagnostic_notes)}")
+                lines.append(f"   {L('诊断备注', 'Notes')}: {'; '.join(m.diagnostic_notes)}")
             lines.append("")
         return "\n".join(lines).rstrip()
 

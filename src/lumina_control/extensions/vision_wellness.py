@@ -6,6 +6,8 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Callable
 
+from ..i18n import L
+
 
 @dataclass(frozen=True)
 class PostureAlert:
@@ -27,8 +29,17 @@ class VisionWellnessProvider(ABC):
     """
 
     provider_id: str = "vision_wellness_generic"
-    display_name: str = "健康用眼视觉助手接口（预留）"
-    description: str = "已预留 VisionWellnessProvider 接口，支持后续可选接入摄像头实现歪头提醒、过近提醒与眨眼频率监测"
+
+    @property
+    def display_name(self) -> str:
+        return L("健康用眼视觉助手接口（预留）", "Vision Wellness Camera Interface (Reserved)")
+
+    @property
+    def description(self) -> str:
+        return L(
+            "已预留 VisionWellnessProvider 接口，支持后续可选接入摄像头实现歪头提醒、过近提醒与眨眼频率监测",
+            "Reserved VisionWellnessProvider interface for optional future head-tilt, distance, and blink-rate reminders",
+        )
 
     @abstractmethod
     def start(self, on_alert: PostureCallback) -> bool:
