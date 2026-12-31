@@ -19,8 +19,8 @@ from .logging_setup import get_log_file_path
 
 _logger = logging.getLogger(__name__)
 
-# Project links (update GITHUB_REPO_URL once published to your GitHub repository)
-GITHUB_REPO_URL = "https://github.com/Hermi-Mire/lumina-control"
+# Project links
+GITHUB_REPO_URL = "https://github.com/Hermi-Mire/lumina_control"
 GITHUB_ISSUES_NEW_URL = f"{GITHUB_REPO_URL}/issues/new"
 SPONSOR_URL = f"{GITHUB_REPO_URL}#sponsor"
 APP_LICENSE = "MIT License"

@@ -1,6 +1,10 @@
 # Lumina Control
 
 <p align="center">
+  <strong>简体中文</strong> | <a href="README_EN.md">English</a>
+</p>
+
+<p align="center">
   <strong>跨显卡多显示器亮度与科学护眼控制中心（Windows）</strong><br/>
   统一接管 DDC/CI 硬件背光与不支持 DDC/CI 的异构显卡屏幕，结合权威光生物学研究实现丝滑、隐私友好的自适应调光与分屏护眼。
 </p>
@@ -104,8 +108,8 @@ Lumina Control 为暂未强绑定具体硬件的未来场景预留了干净的�
 
 ### 1. 创建环境并运行
 ```powershell
-git clone https://github.com/Hermi-Mire/lumina-control.git
-cd lumina-control
+git clone https://github.com/Hermi-Mire/lumina_control.git
+cd lumina_control
 
 python -m venv .venv
 .\.venv\Scripts\pip.exe install -e ".[dev,packaging]"
@@ -140,5 +144,6 @@ powershell -ExecutionPolicy Bypass -File .\packaging\build_portable.ps1
 ## 诊断、反馈与支持
 
 - **一键反馈**：在应用内打开「设置 → 关于与反馈」，点击 **「一键打包日志并反馈 (GitHub Issue)」**，即可生成包含日志、多显卡诊断与脱敏配置的压缩包并直达 Issue 提交页面。
+- **发布说明**：[简体中文 Release Notes](RELEASE_NOTES.md) · [English Release Notes](RELEASE_NOTES_EN.md) · [更新日志](CHANGELOG.md)
 - **许可证**：本项目基于 [MIT License](LICENSE) 开源。
-- 如果 Lumina Control 让您的多屏工作更舒适，欢迎点亮一个 **Star**！
+- <a id="sponsor"></a>如果 Lumina Control 让您的多屏工作更舒适，欢迎点亮一个 **Star**！
