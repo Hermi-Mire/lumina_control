@@ -34,14 +34,13 @@ class _DesktopWmiNoiseFilter(logging.Filter):
 
 
 def resolve_log_dir() -> Path:
-    """Resolve the best writable log directory.
-
-    - Frozen (PyInstaller portable build): `<exe_dir>/logs` if writable,
-      otherwise `%LOCALAPPDATA%/LuminaControl/logs`.
-    - Source checkout: `<repo_root>/logs` if writable, otherwise `%LOCALAPPDATA%/LuminaControl/logs`.
-    """
+    """Resolve the best writable log directory across Windows & macOS."""
     candidates: list[Path] = []
-    if getattr(sys, "frozen", False):
+    if sys.platform == "darwin":
+        if not getattr(sys, "frozen", False):
+            candidates.append(Path(__file__).resolve().parents[2] / "logs")
+        candidates.append(Path.home() / "Library" / "Logs" / "LuminaControl")
+    elif getattr(sys, "frozen", False):
         candidates.append(Path(sys.executable).resolve().parent / "logs")
     else:
         # src/lumina_control/logging_setup.py -> project root

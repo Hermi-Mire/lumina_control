@@ -14,6 +14,7 @@ class BackendKind(str, Enum):
     """Supported brightness control backends ordered from hardware to software."""
 
     WMI = "wmi"
+    MAC_BUILTIN = "mac_builtin"
     DDC_CI = "ddc_ci"
     AMD_ADL = "amd_adl"
     GAMMA = "gamma"
@@ -23,6 +24,7 @@ class BackendKind(str, Enum):
     def label(self) -> str:
         labels = {
             BackendKind.WMI: L("硬件 WMI", "Hardware WMI"),
+            BackendKind.MAC_BUILTIN: L("Apple 原生背光", "Apple Display"),
             BackendKind.DDC_CI: L("硬件 DDC/CI", "Hardware DDC/CI"),
             BackendKind.AMD_ADL: L("AMD ADL 硬件", "Hardware AMD ADL"),
             BackendKind.GAMMA: L("Gamma 软调光", "Gamma Software"),
@@ -34,6 +36,7 @@ class BackendKind(str, Enum):
     def short_label(self) -> str:
         labels = {
             BackendKind.WMI: "WMI",
+            BackendKind.MAC_BUILTIN: "Apple",
             BackendKind.DDC_CI: "DDC/CI",
             BackendKind.AMD_ADL: "ADL",
             BackendKind.GAMMA: "Gamma",
@@ -43,7 +46,12 @@ class BackendKind(str, Enum):
 
     @property
     def is_hardware(self) -> bool:
-        return self in {BackendKind.WMI, BackendKind.DDC_CI, BackendKind.AMD_ADL}
+        return self in {
+            BackendKind.WMI,
+            BackendKind.MAC_BUILTIN,
+            BackendKind.DDC_CI,
+            BackendKind.AMD_ADL,
+        }
 
 
 @dataclass(frozen=True)

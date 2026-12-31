@@ -5,15 +5,15 @@
 </p>
 
 <p align="center">
-  <strong>跨显卡多显示器亮度与科学护眼控制中心（Windows）</strong><br/>
+  <strong>跨显卡多显示器亮度与科学护眼控制中心（Windows & macOS）</strong><br/>
   统一接管 DDC/CI 硬件背光与不支持 DDC/CI 的异构显卡屏幕，结合权威光生物学研究实现丝滑、隐私友好的自适应调光与分屏护眼。
 </p>
 
 <p align="center">
-  <img alt="Platform" src="https://img.shields.io/badge/Platform-Windows%2010%2F11-0078D6?logo=windows"/>
+  <img alt="Platform" src="https://img.shields.io/badge/Platform-Windows%2010%2F11%20%7C%20macOS-0078D6"/>
   <img alt="Python" src="https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white"/>
   <img alt="GUI" src="https://img.shields.io/badge/GUI-PySide6-41CD52?logo=qt&logoColor=white"/>
-  <img alt="Version" src="https://img.shields.io/badge/Version-0.8.1-4E9CFF"/>
+  <img alt="Version" src="https://img.shields.io/badge/Version-0.9.0-4E9CFF"/>
   <img alt="License" src="https://img.shields.io/badge/License-MIT-green"/>
 </p>
 
@@ -134,10 +134,14 @@ powershell -ExecutionPolicy Bypass -File .\packaging\build_portable.ps1
 
 ---
 
-## 跨平台说明
+## 跨平台支持（Windows & macOS）
 
-- 当前版本专为 **Windows 10 / 11** 深度优化（Win32 Display API、WMI、DDC/CI、AMD ADL、Win32 Gamma LUT 与 `RegisterHotKey`）。
-- 科学调光引擎（Open-Meteo + NOAA 天文算法 + 昼夜节律模型）本身为纯 Python 跨平台实现，全球（含北半球与南半球如澳大利亚）通用。macOS / Linux 后端支持欢迎社区贡献 PR。
+- **Windows 10 / 11**：完整支持 Win32 多显卡拓扑、WMI、单屏直连 `dxva2` DDC/CI、AMD ADL、每屏独立 Gamma LUT、点击穿透遮罩、全局快捷键与托盘滚轮调光。
+- **macOS（Apple Silicon M1–M4 & Intel）**：零额外依赖直连 macOS `CoreGraphics` + `DisplayServices`/`CoreDisplay` 框架，支持内屏/Apple Display 原生硬件背光、外接屏每屏独立 Gamma 软调光与 6500K–2700K 护眼、菜单栏顶部弹出浮窗、LaunchAgent 登录自启、全球（含南半球如澳大利亚）Open-Meteo + NOAA 科学自适应调光。
+  - **macOS 首次打开提示**：由于开源免费构建使用本地自签名（Ad-hoc sign），首次从 Release 下载解压后如遇 Gatekeeper 提示「无法验证开发者 / 已损坏」，在终端运行一次即可放行：
+    ```bash
+    xattr -cr /Applications/LuminaControl.app
+    ```
 
 ---
 

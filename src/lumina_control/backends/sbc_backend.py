@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import ctypes
 import logging
+import sys
 import threading
 import time
-from ctypes import wintypes
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
@@ -22,20 +22,26 @@ _MONITOR_DEFAULTTONEAREST = 2
 _VCP_LUMINANCE = 0x10
 
 
-class _PHYSICAL_MONITOR(ctypes.Structure):
-    _fields_ = [("hPhysicalMonitor", wintypes.HANDLE), ("szPhysicalMonitorDescription", wintypes.WCHAR * 128)]
-
-
 def _direct_dxva2_set_vcp(monitor: MonitorInfo, value: int, max_tries: int = 4) -> Optional[bool]:
     """Send VCP 0x10 directly to ONLY this monitor's HMONITOR via dxva2 (zero WMI, zero cross-GPU scan).
 
     Returns True on success, False on write failure, or None if direct HMONITOR lookup is unavailable.
     """
+    if sys.platform != "win32":
+        return None
     try:
+        from ctypes import wintypes
+
         user32 = ctypes.windll.user32
         dxva2 = ctypes.windll.dxva2
     except Exception:
         return None
+
+    class _PHYSICAL_MONITOR(ctypes.Structure):
+        _fields_ = [
+            ("hPhysicalMonitor", wintypes.HANDLE),
+            ("szPhysicalMonitorDescription", wintypes.WCHAR * 128),
+        ]
 
     cx = int(monitor.rect.left + monitor.rect.width // 2)
     cy = int(monitor.rect.top + monitor.rect.height // 2)
@@ -92,6 +98,8 @@ class SbcBinding:
 
 def query_sbc_monitors() -> List[dict[str, Any]]:
     """Safely query screen_brightness_control monitor metadata with duplicates kept."""
+    if sys.platform != "win32":
+        return []
     try:
         import screen_brightness_control as sbc
 

@@ -5,15 +5,15 @@
 </p>
 
 <p align="center">
-  <strong>Cross-GPU Multi-Display Brightness & Scientific Eye-Care Control Center for Windows</strong><br/>
+  <strong>Cross-GPU Multi-Display Brightness & Scientific Eye-Care Control Center for Windows & macOS</strong><br/>
   Unify hardware DDC/CI monitors and non-DDC/CI heterogeneous-GPU displays in one lightweight tray panel, with research-backed adaptive lighting, imperceptible transitions, and per-monitor eye-care warmth.
 </p>
 
 <p align="center">
-  <img alt="Platform" src="https://img.shields.io/badge/Platform-Windows%2010%2F11-0078D6?logo=windows"/>
+  <img alt="Platform" src="https://img.shields.io/badge/Platform-Windows%2010%2F11%20%7C%20macOS-0078D6"/>
   <img alt="Python" src="https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white"/>
   <img alt="GUI" src="https://img.shields.io/badge/GUI-PySide6-41CD52?logo=qt&logoColor=white"/>
-  <img alt="Version" src="https://img.shields.io/badge/Version-0.8.1-4E9CFF"/>
+  <img alt="Version" src="https://img.shields.io/badge/Version-0.9.0-4E9CFF"/>
   <img alt="License" src="https://img.shields.io/badge/License-MIT-green"/>
 </p>
 
@@ -94,10 +94,13 @@ Zero-dependency extension interfaces are reserved for community contributions:
 
 ## Quick Start (Portable ZIP & Source)
 
-### Portable Release (No Python Required)
-1. Download `LuminaControl-portable.zip` from [GitHub Releases](https://github.com/Hermi-Mire/lumina_control/releases).
-2. Extract to any writable folder and run **`LuminaControl.exe`**.
-3. To switch the interface to English, open **Settings (设置) → 平滑与通用 → 界面语言 / Language → English** (applies immediately without restart).
+### Portable Release (Windows & macOS, No Python Required)
+- **Windows 10 / 11**: Download `LuminaControl-windows-portable.zip` from [GitHub Releases](https://github.com/Hermi-Mire/lumina_control/releases), extract, and run **`LuminaControl.exe`**.
+- **macOS (Apple Silicon M1–M4)**: Download `LuminaControl-macos-arm64.dmg` (or `.zip`), drag **`LuminaControl.app`** into `/Applications`. Because open-source builds are ad-hoc signed, if macOS Gatekeeper warns on first launch, run once in Terminal:
+  ```bash
+  xattr -cr /Applications/LuminaControl.app
+  ```
+- **Switch to English UI**: Open **设置 (Settings) → 平滑与通用 → 界面语言 / Language → English** (applies immediately without restart).
 
 ### Run from Source & Build Portable Bundle
 ```powershell

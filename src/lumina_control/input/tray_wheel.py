@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import ctypes
 import logging
+import sys
 import threading
-from ctypes import wintypes
 from typing import Callable, Optional, Tuple
 
 from ..config import HotkeySettings
@@ -20,20 +20,6 @@ WM_QUIT = 0x0012
 
 # Callback returning (left, top, right, bottom) of tray icon in screen pixels, or None
 TrayRectProvider = Callable[[], Optional[Tuple[int, int, int, int]]]
-
-
-class _MSLLHOOKSTRUCT(ctypes.Structure):
-    _fields_ = [
-        ("pt", wintypes.POINT),
-        ("mouseData", wintypes.DWORD),
-        ("flags", wintypes.DWORD),
-        ("time", wintypes.DWORD),
-        ("dwExtraInfo", ctypes.c_void_p),
-    ]
-
-
-_LRESULT = ctypes.c_ssize_t
-_HOOKPROC = ctypes.WINFUNCTYPE(_LRESULT, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM)
 
 
 class WinTrayWheelProvider(InputProvider):
@@ -68,6 +54,9 @@ class WinTrayWheelProvider(InputProvider):
     def start(self, emit: EventEmitter) -> bool:
         self.stop()
         self._emit = emit
+        if sys.platform != "win32":
+            self._running = False
+            return False
         if not self._settings.tray_wheel_enabled:
             self._running = False
             return True
@@ -96,6 +85,20 @@ class WinTrayWheelProvider(InputProvider):
         self._running = False
 
     def _hook_loop(self) -> None:
+        from ctypes import wintypes
+
+        class _MSLLHOOKSTRUCT(ctypes.Structure):
+            _fields_ = [
+                ("pt", wintypes.POINT),
+                ("mouseData", wintypes.DWORD),
+                ("flags", wintypes.DWORD),
+                ("time", wintypes.DWORD),
+                ("dwExtraInfo", ctypes.c_void_p),
+            ]
+
+        _LRESULT = ctypes.c_ssize_t
+        _HOOKPROC = ctypes.WINFUNCTYPE(_LRESULT, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM)
+
         user32 = ctypes.windll.user32
         kernel32 = ctypes.windll.kernel32
         self._thread_id = int(kernel32.GetCurrentThreadId())

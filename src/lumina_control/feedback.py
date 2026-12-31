@@ -7,6 +7,7 @@ import json
 import logging
 import platform
 import subprocess
+import sys
 import urllib.parse
 import webbrowser
 import zipfile
@@ -93,11 +94,17 @@ def build_github_issue_url(manager: DisplayManager, bundle_path: Path) -> str:
 
 
 def reveal_file_in_explorer(path: Path) -> None:
-    """Open Windows Explorer with the generated feedback zip selected."""
+    """Reveal the generated feedback zip in Windows Explorer or macOS Finder."""
     try:
-        subprocess.Popen(["explorer", f"/select,{path.resolve()}"])
+        resolved = str(path.resolve())
+        if sys.platform == "darwin":
+            subprocess.Popen(["open", "-R", resolved])
+        elif sys.platform == "win32":
+            subprocess.Popen(["explorer", f"/select,{resolved}"])
+        else:
+            subprocess.Popen(["xdg-open", str(path.resolve().parent)])
     except Exception as exc:
-        _logger.warning("Failed to reveal %s in Explorer: %r", path, exc)
+        _logger.warning("Failed to reveal %s in file manager: %r", path, exc)
 
 
 def open_feedback_issue(manager: DisplayManager) -> tuple[Path, str]:

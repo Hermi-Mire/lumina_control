@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import ctypes
 import logging
+import sys
 import threading
-from ctypes import wintypes
 from typing import Dict, List, Optional, Tuple
 
 from ..config import HotkeySettings
@@ -126,6 +126,9 @@ class WinHotkeyProvider(InputProvider):
     def start(self, emit: EventEmitter) -> bool:
         self.stop()
         self._emit = emit
+        if sys.platform != "win32":
+            self._running = False
+            return False
         if not self._settings.enabled:
             self._running = False
             return True
@@ -189,6 +192,8 @@ class WinHotkeyProvider(InputProvider):
         return registered
 
     def _message_loop(self) -> None:
+        from ctypes import wintypes
+
         user32 = ctypes.windll.user32
         kernel32 = ctypes.windll.kernel32
         self._thread_id = int(kernel32.GetCurrentThreadId())

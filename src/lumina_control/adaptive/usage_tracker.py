@@ -1,23 +1,37 @@
-"""Active continuous screen-usage tracker using Win32 GetLastInputInfo."""
+"""Active continuous screen-usage tracker (Win32 GetLastInputInfo + macOS CoreGraphics)."""
 
 from __future__ import annotations
 
 import ctypes
+import sys
 import time
-from ctypes import wintypes
 from typing import Callable, Optional
 
 
-class _LASTINPUTINFO(ctypes.Structure):
-    _fields_ = [
-        ("cbSize", wintypes.UINT),
-        ("dwTime", wintypes.DWORD),
-    ]
-
-
 def get_system_idle_seconds() -> float:
-    """Return seconds elapsed since the last keyboard or mouse input on Windows."""
+    """Return seconds elapsed since the last keyboard or mouse input on Windows or macOS."""
+    if sys.platform == "darwin":
+        try:
+            cg = ctypes.CDLL("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
+            cg.CGEventSourceSecondsSinceLastEventType.argtypes = [ctypes.c_int32, ctypes.c_uint32]
+            cg.CGEventSourceSecondsSinceLastEventType.restype = ctypes.c_double
+            # kCGEventSourceStateCombinedSessionState = 0, kCGAnyInputEventType = ~0 (0xFFFFFFFF)
+            return max(0.0, float(cg.CGEventSourceSecondsSinceLastEventType(0, 0xFFFFFFFF)))
+        except Exception:
+            return 0.0
+
+    if sys.platform != "win32":
+        return 0.0
+
     try:
+        from ctypes import wintypes
+
+        class _LASTINPUTINFO(ctypes.Structure):
+            _fields_ = [
+                ("cbSize", wintypes.UINT),
+                ("dwTime", wintypes.DWORD),
+            ]
+
         lii = _LASTINPUTINFO()
         lii.cbSize = ctypes.sizeof(_LASTINPUTINFO)
         if not ctypes.windll.user32.GetLastInputInfo(ctypes.byref(lii)):

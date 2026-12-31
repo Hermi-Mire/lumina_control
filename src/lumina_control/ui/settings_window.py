@@ -1234,8 +1234,8 @@ class SettingsWindow(QWidget):
 
         self.autostart_cb = QCheckBox(
             L(
-                "开机自动启动（登录 Windows 后静默驻留系统托盘，无需管理员权限）",
-                "Launch on Windows startup (minimized to system tray, no admin rights needed)",
+                "开机自动启动（登录系统后静默驻留托盘/菜单栏，无需管理员权限）",
+                "Launch at login (minimized to tray/menu bar, no admin rights needed)",
             )
         )
         self._refresh_autostart_checkbox()

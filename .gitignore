@@ -10,5 +10,7 @@ dist/
 logs/
 config.json
 packaging/lumina_control.ico
+packaging/lumina_control.icns
+packaging/lumina_control.png
 .idea/
 .vscode/

@@ -1,12 +1,18 @@
-# Lumina Control v0.8.1 Release Notes
+# Lumina Control v0.9.0 Release Notes
 
 > 🌐 **English** | [简体中文 Release Notes](RELEASE_NOTES.md)
 
-**Lumina Control** is a cross-GPU multi-display brightness and scientific eye-care control center for Windows 10/11. It is built for **heterogeneous GPU setups** (such as Intel iGPU + legacy AMD/NVIDIA dGPU or video adapters where DDC/CI is unavailable) that pure DDC/CI tools cannot control from a single panel.
+**Lumina Control** is a cross-GPU multi-display brightness and scientific eye-care control center for **Windows 10/11 & macOS**. It unifies heterogeneous GPU displays, non-DDC/CI external monitors, and MacBook/external displays inside one lightweight tray/menu-bar panel.
 
 ---
 
-## ✨ Highlights in v0.8.1
+## ✨ Highlights in v0.9.0
+
+### 0. Native macOS Support (Apple Silicon & Intel) + Automated Dual-OS Releases (NEW!)
+- **Apple Native Backlight (`DisplayServices` / `CoreDisplay`)**: Hardware backlight control for MacBook Retina, iMac, and Apple Displays with zero extra dependencies.
+- **Per-Display CoreGraphics Gamma LUT**: Stepless software dimming and 6500K–2700K eye-care warmth on any external macOS display, with ColorSync auto-restore on exit.
+- **Native macOS UX**: Top menu-bar popover (`LSUIElement=True`), LaunchAgent login autostart, CoreGraphics idle tracking for 20-20-20 breaks, Finder log reveal, and global Open-Meteo + offline NOAA solar curves (works worldwide, including Southern Hemisphere cities like Sydney).
+- **Automated Dual-Platform CI/CD**: Pushing a `v*` tag automatically runs the full test suite and builds both Windows portable `.zip` and macOS `.dmg`/`.zip` via GitHub Actions.
 
 ### 1. Multi-GPU Stability, Imperceptible Glide & Gamma Self-Heal
 - **Zero-Contention Single-Monitor DDC/CI**: Runtime hardware brightness writes now target only the specific monitor's `HMONITOR` directly via `dxva2`, avoiding WMI COM churn and cross-GPU physical monitor enumeration.
@@ -31,13 +37,20 @@
 
 ---
 
-## 📦 Portable Installation (Windows 10 / 11 64-bit)
+## 📦 Installation (Windows & macOS)
 
-1. Download **`LuminaControl-portable.zip`** from the Assets section below.
-2. Extract to any writable folder (avoid protected `C:\Program Files`).
-3. Double-click **`LuminaControl.exe`** (all runtime dependencies are bundled; no Python required).
-4. Optional: To switch to English, click **设置 (Settings) → 平滑与通用 → Language → English**.
-5. For hardware diagnostics, run **`运行诊断.bat`** or use *Settings → About & Feedback → Bundle Logs & Open GitHub Issue*.
+### Windows 10 / 11 (64-bit)
+1. Download **`LuminaControl-windows-portable.zip`** from the Assets section below.
+2. Extract to any writable folder (avoid protected `C:\Program Files`) and run **`LuminaControl.exe`**.
+3. Optional: Switch to English in **设置 (Settings) → 平滑与通用 → Language → English**.
+
+### macOS (Apple Silicon M1–M4)
+1. Download **`LuminaControl-macos-arm64.dmg`** (or `.zip`) and drag **`LuminaControl.app`** into `/Applications`.
+2. Because this open-source build is ad-hoc signed, if macOS Gatekeeper warns on first launch, run once in Terminal:
+   ```bash
+   xattr -cr /Applications/LuminaControl.app
+   ```
+3. Launch from Applications — the sun-halo icon appears in the top menu bar. Switch UI language to English anytime in Settings.
 
 ---
 

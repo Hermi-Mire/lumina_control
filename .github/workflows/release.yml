@@ -1,0 +1,123 @@
+name: Build & Release (Windows + macOS)
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    name: Test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: python -m pip install --upgrade pip && pip install -e ".[dev]"
+
+      - name: Run pytest suite
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: pytest -v
+
+  build-windows:
+    name: Build Windows Portable
+    needs: test
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install project and PyInstaller
+        run: python -m pip install --upgrade pip; pip install -e ".[packaging]"
+
+      - name: Generate Windows icon & build portable bundle
+        shell: pwsh
+        run: |
+          $env:QT_QPA_PLATFORM = "offscreen"
+          $env:PYTHONPATH = "$PWD\src"
+          python -c "from pathlib import Path; from PySide6.QtGui import QGuiApplication; from lumina_control.ui.branding import export_windows_ico; app = QGuiApplication([]); export_windows_ico(Path('packaging/lumina_control.ico'))"
+          python -m PyInstaller --noconfirm --clean packaging/lumina_control.spec
+
+          $bat = "@echo off`r`nchcp 65001 >nul`r`necho Running Lumina Control multi-GPU diagnostics...`r`n`"%~dp0LuminaControl.exe`" --diagnose`r`nif exist `"%~dp0logs\diagnose_latest.txt`" type `"%~dp0logs\diagnose_latest.txt`"`r`necho.`r`npause`r`n"
+          [System.IO.File]::WriteAllText("$PWD\dist\LuminaControl\运行诊断.bat", $bat, (New-Object System.Text.ASCIIEncoding))
+
+          Compress-Archive -Path "$PWD\dist\LuminaControl\*" -DestinationPath "$PWD\dist\LuminaControl-windows-portable.zip" -Force
+
+      - name: Upload Windows artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-portable
+          path: dist/LuminaControl-windows-portable.zip
+
+  build-macos:
+    name: Build macOS App & DMG (Apple Silicon)
+    needs: test
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install project and PyInstaller
+        run: python3 -m pip install --upgrade pip && pip install -e ".[packaging]"
+
+      - name: Build macOS .app, .zip & .dmg
+        run: |
+          chmod +x packaging/build_macos.sh
+          PYTHON_BIN=python3 ./packaging/build_macos.sh
+
+      - name: Upload macOS artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-bundle
+          path: |
+            dist/LuminaControl-macos-*.dmg
+            dist/LuminaControl-macos-*.zip
+
+  release:
+    name: Publish GitHub Release
+    needs: [build-windows, build-macos]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download all platform artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Compose bilingual release notes
+        run: |
+          cat RELEASE_NOTES_EN.md > release_body.md
+          printf "\n\n---\n\n" >> release_body.md
+          cat RELEASE_NOTES.md >> release_body.md
+
+      - name: Publish Release with Windows & macOS assets
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "Lumina Control ${{ github.ref_name }}"
+          body_path: release_body.md
+          files: release-assets/*
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

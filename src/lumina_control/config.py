@@ -297,9 +297,15 @@ class AppConfig:
 
 
 def resolve_config_path() -> Path:
-    """Resolve portable config.json next to exe/repo, falling back to %LOCALAPPDATA%."""
+    """Resolve portable config.json next to exe/repo, falling back to OS AppSupport/LocalAppData."""
     candidates: list[Path] = []
-    if getattr(sys, "frozen", False):
+    if sys.platform == "darwin":
+        if not getattr(sys, "frozen", False):
+            candidates.append(Path(__file__).resolve().parents[2] / "config.json")
+        candidates.append(
+            Path.home() / "Library" / "Application Support" / "LuminaControl" / "config.json"
+        )
+    elif getattr(sys, "frozen", False):
         candidates.append(Path(sys.executable).resolve().parent / "config.json")
     else:
         candidates.append(Path(__file__).resolve().parents[2] / "config.json")

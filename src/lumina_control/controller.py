@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import sys
 import threading
 from typing import Callable, Dict, List, Optional, Sequence
 
@@ -11,6 +12,7 @@ from .backends.amd_adl import AmdAdlBackend
 from .backends.base import BrightnessBackend
 from .backends.edid_parser import parse_edid_monitor_name
 from .backends.gamma_backend import GammaRampBackend
+from .backends.macos_backend import MacBuiltInBackend, MacGammaBackend, enumerate_macos_displays
 from .backends.overlay_backend import OverlayBackend, OverlayHook
 from .backends.sbc_backend import DdcCiBackend, WmiBackend, query_sbc_monitors
 from .backends.win_enum import enumerate_windows_displays
@@ -23,11 +25,19 @@ _logger = logging.getLogger(__name__)
 
 BACKEND_PRIORITY: tuple[BackendKind, ...] = (
     BackendKind.WMI,
+    BackendKind.MAC_BUILTIN,
     BackendKind.DDC_CI,
     BackendKind.AMD_ADL,
     BackendKind.GAMMA,
     BackendKind.OVERLAY,
 )
+
+
+def default_display_enumerator() -> List[RawWinDisplay]:
+    """Select native display enumerator for the active OS."""
+    if sys.platform == "darwin":
+        return enumerate_macos_displays()
+    return enumerate_windows_displays()
 
 # Listener called when brightness changes programmatically (e.g. hotkeys / tray wheel / adaptive)
 BrightnessListener = Callable[[Dict[str, int], str], None]
@@ -88,7 +98,7 @@ class DisplayManager:
         self,
         *,
         config_store: Optional[ConfigStore] = None,
-        win_enumerator: Callable[[], List[RawWinDisplay]] = enumerate_windows_displays,
+        win_enumerator: Callable[[], List[RawWinDisplay]] = default_display_enumerator,
         sbc_querier: Callable[[], List[dict]] = query_sbc_monitors,
         backends: Optional[Dict[BackendKind, BrightnessBackend]] = None,
         overlay_hook: Optional[OverlayHook] = None,
@@ -102,13 +112,20 @@ class DisplayManager:
             self._backends = dict(backends)
         else:
             overlay = OverlayBackend(hook=overlay_hook)
-            self._backends = {
-                BackendKind.WMI: WmiBackend(),
-                BackendKind.DDC_CI: DdcCiBackend(),
-                BackendKind.AMD_ADL: AmdAdlBackend(),
-                BackendKind.GAMMA: GammaRampBackend(),
-                BackendKind.OVERLAY: overlay,
-            }
+            if sys.platform == "darwin":
+                self._backends = {
+                    BackendKind.MAC_BUILTIN: MacBuiltInBackend(),
+                    BackendKind.GAMMA: MacGammaBackend(),
+                    BackendKind.OVERLAY: overlay,
+                }
+            else:
+                self._backends = {
+                    BackendKind.WMI: WmiBackend(),
+                    BackendKind.DDC_CI: DdcCiBackend(),
+                    BackendKind.AMD_ADL: AmdAdlBackend(),
+                    BackendKind.GAMMA: GammaRampBackend(),
+                    BackendKind.OVERLAY: overlay,
+                }
 
         self._monitors: Dict[str, MonitorInfo] = {}
         self._monitor_order: List[str] = []

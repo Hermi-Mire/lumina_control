@@ -5,7 +5,7 @@ from __future__ import annotations
 import ctypes
 import logging
 import math
-from ctypes import wintypes
+import sys
 from typing import Dict, Optional
 
 from ..models import BackendKind, MonitorInfo
@@ -15,7 +15,8 @@ from .sbc_backend import DISPLAY_DRIVER_LOCK
 _logger = logging.getLogger(__name__)
 
 _RAMP_SIZE = 256
-_GAMMA_ARRAY = (wintypes.WORD * _RAMP_SIZE) * 3
+# c_uint16 == Win32 WORD (cross-platform safe without importing ctypes.wintypes)
+_GAMMA_ARRAY = (ctypes.c_uint16 * _RAMP_SIZE) * 3
 
 # Keep minimum floor at 15% scale so the user can never accidentally black out the screen completely
 MIN_GAMMA_SCALE = 0.15
@@ -81,20 +82,24 @@ class GammaRampBackend(BrightnessBackend):
     kind = BackendKind.GAMMA
 
     def __init__(self) -> None:
-        self._gdi32 = ctypes.windll.gdi32
-        self._gdi32.CreateDCW.argtypes = [
-            wintypes.LPCWSTR,
-            wintypes.LPCWSTR,
-            wintypes.LPCWSTR,
-            ctypes.c_void_p,
-        ]
-        self._gdi32.CreateDCW.restype = wintypes.HDC
-        self._gdi32.DeleteDC.argtypes = [wintypes.HDC]
-        self._gdi32.DeleteDC.restype = wintypes.BOOL
-        self._gdi32.GetDeviceGammaRamp.argtypes = [wintypes.HDC, ctypes.c_void_p]
-        self._gdi32.GetDeviceGammaRamp.restype = wintypes.BOOL
-        self._gdi32.SetDeviceGammaRamp.argtypes = [wintypes.HDC, ctypes.c_void_p]
-        self._gdi32.SetDeviceGammaRamp.restype = wintypes.BOOL
+        self._gdi32 = None
+        if sys.platform == "win32":
+            from ctypes import wintypes
+
+            self._gdi32 = ctypes.windll.gdi32
+            self._gdi32.CreateDCW.argtypes = [
+                wintypes.LPCWSTR,
+                wintypes.LPCWSTR,
+                wintypes.LPCWSTR,
+                ctypes.c_void_p,
+            ]
+            self._gdi32.CreateDCW.restype = wintypes.HDC
+            self._gdi32.DeleteDC.argtypes = [wintypes.HDC]
+            self._gdi32.DeleteDC.restype = wintypes.BOOL
+            self._gdi32.GetDeviceGammaRamp.argtypes = [wintypes.HDC, ctypes.c_void_p]
+            self._gdi32.GetDeviceGammaRamp.restype = wintypes.BOOL
+            self._gdi32.SetDeviceGammaRamp.argtypes = [wintypes.HDC, ctypes.c_void_p]
+            self._gdi32.SetDeviceGammaRamp.restype = wintypes.BOOL
 
         self._original_ramps: Dict[str, _GAMMA_ARRAY] = {}
         self._last_applied_ramps: Dict[str, _GAMMA_ARRAY] = {}
@@ -104,6 +109,8 @@ class GammaRampBackend(BrightnessBackend):
         self._verified: Dict[str, bool] = {}
 
     def _create_dc(self, device_name: str) -> int:
+        if self._gdi32 is None:
+            return 0
         return int(self._gdi32.CreateDCW("DISPLAY", device_name, None, None) or 0)
 
     def supports(self, monitor: MonitorInfo) -> bool:

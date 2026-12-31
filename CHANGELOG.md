@@ -1,6 +1,21 @@
 # 开发日志 (Changelog)
 
-本项目遵循 [Semantic Versioning](https://semver.org/) 规范，记录 Lumina Control 从多显卡硬件排障原型到 v0.8.1 的全部演进历程。
+本项目遵循 [Semantic Versioning](https://semver.org/) 规范，记录 Lumina Control 从多显卡硬件排障原型到 v0.9.0 跨平台版的全部演进历程。
+
+---
+
+## [0.9.0] - 2026-12-31
+
+### 新增 (Added)
+- **原生 macOS 支持（Apple Silicon M1–M4 & Intel Mac）**：
+  - 新增 `src/lumina_control/backends/macos_backend.py`（零额外 Python 依赖，直接调用系统框架）：
+    - **CoreGraphics 显示器枚举**：获取多屏拓扑、分辨率、主屏、厂商/型号/序列号及友好显示器名称。
+    - **Apple 原生背光后端 (`MacBuiltInBackend`)**：通过 `DisplayServices`（含 `CoreDisplay` 回退）直接硬件控制 MacBook 内置 Retina 屏、iMac 及 Apple Studio/Pro Display 亮度。
+    - **CoreGraphics 每屏独立 Gamma LUT (`MacGammaBackend`)**：支持外接显示器软调光与跨屏 6500K–2700K 护眼色温，含自愈检测与退出自动 `CGDisplayRestoreColorSyncSettings()` 还原。
+  - **macOS 原生桌面体验适配**：顶部菜单栏下拉浮窗定位、LaunchAgent (`~/Library/LaunchAgents/io.lumina.control.plist`) 免管理员开机自启、CoreGraphics 空闲时长追踪、Finder 一键定位日志包与 `~/Library/Application Support/LuminaControl` 规范配置目录。
+- **macOS 打包与 GitHub Actions 双平台自动构建发布**：
+  - 新增 `packaging/lumina_control_macos.spec`（`LSUIElement=True` 纯菜单栏应用）与 `packaging/build_macos.sh`（自动生成 `.icns`、`LuminaControl.app`、`.dmg` 与 `.zip`）。
+  - 新增 `.github/workflows/release.yml`：推送 `v*` 标签自动在 `windows-latest` 与 `macos-latest` 云端运行全量单元测试、构建双平台安装包，并通过仓库内置 `GITHUB_TOKEN` 自动发布中英双语 GitHub Release。
 
 ---
 

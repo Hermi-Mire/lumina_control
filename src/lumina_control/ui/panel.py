@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from typing import Dict, List, Optional
 
 from PySide6.QtCore import QEvent, QPoint, Qt, Signal
@@ -809,7 +810,11 @@ class ControlPanel(QWidget):
         if screen is not None:
             avail = screen.availableGeometry()
             x = avail.right() - self.width() - 12
-            y = avail.bottom() - self.height() - 12
+            if sys.platform == "darwin":
+                # macOS menu bar sits at the top of the screen
+                y = avail.top() + 8
+            else:
+                y = avail.bottom() - self.height() - 12
             self.move(QPoint(x, y))
         self.show()
         self.raise_()

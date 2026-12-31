@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import ctypes
 import logging
+import sys
 import time
 from ctypes import POINTER, Structure, byref, c_char, c_char_p, c_int, c_ubyte, c_void_p
 from typing import Dict, List, Optional
@@ -157,6 +158,8 @@ class AmdAdlBackend(BrightnessBackend):
         return ctypes.addressof(buf)
 
     def _try_init(self) -> None:
+        if sys.platform != "win32":
+            return
         for dll_name in ("atiadlxx.dll", "atiadlxy.dll"):
             try:
                 self._dll = ctypes.WinDLL(dll_name)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ctypes
+import sys
 from typing import Dict
 
 from PySide6.QtCore import QObject, QRect, Qt, Signal
@@ -40,7 +41,7 @@ class _MonitorOverlayWindow(QWidget):
         self._win_style_applied = False
 
     def _apply_win32_click_through(self) -> None:
-        if self._win_style_applied:
+        if self._win_style_applied or sys.platform != "win32":
             return
         try:
             hwnd = int(self.winId())

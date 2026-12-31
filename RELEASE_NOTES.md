@@ -1,14 +1,20 @@
-# Lumina Control v0.8.1 Release Notes
+# Lumina Control v0.9.0 Release Notes
 
 > 🌐 [English Release Notes](RELEASE_NOTES_EN.md) | **简体中文**
 
-**Lumina Control** 是一款面向 Windows 的跨显卡多显示器亮度与科学护眼控制中心。它专为解决**多显卡异构环境（例如 Intel 核显 + 老款 AMD/NVIDIA 独显、部分转接线或不支持 DDC/CI 的显示器）无法在单一面板中统一丝滑调光与护眼**的痛点而生。
+**Lumina Control** 是一款面向 **Windows & macOS** 的跨显卡多显示器亮度与科学护眼控制中心。它专为解决**多显卡异构环境（例如 Intel 核显 + 老款 AMD/NVIDIA 独显、不支持 DDC/CI 的外接显示器、以及 macOS 内外双屏统一调光护眼）**的痛点而生。
 
 ---
 
-## ✨ v0.8.1 核心亮点
+## ✨ v0.9.0 核心亮点
 
-### 0. 双显卡稳定性加固、无感缓动、Gamma 自愈守护 & 中英文双语界面
+### 0. 新增原生 macOS 版 & 双平台自动发布 (NEW!)
+- **原生 macOS 支持（Apple Silicon M1–M4 & Intel Mac）**：
+  - 通过 `DisplayServices` / `CoreDisplay` 原生控制 MacBook 内屏与 Apple Display 硬件背光；
+  - 通过 `CoreGraphics` 每屏独立 Gamma LUT 实现任意外接屏的平滑软调光与 6500K–2700K 护眼色温；
+  - 原生顶部菜单栏弹出浮窗、LaunchAgent 登录自启、CoreGraphics 用眼空闲时长统计与 Finder 日志定位；
+  - 全球可用 Open-Meteo + 离线 NOAA 天文模型（南半球如澳大利亚 Sydney 等城市开箱即用）。
+- **双显卡稳定性加固、无感缓动 & 中英文双语界面**：
 - **彻底修复双显卡黑屏、Gamma 重置与刚启动 12 秒偶发屏闪**：
   - 运行时硬件 DDC/CI 改为单屏 `HMONITOR` 直连 `dxva2`，不再每次调光触发 WMI 与跨显卡枚举；
   - 全局串行化显示驱动调用，亮度与护眼色温同帧合并为单次原子 `SetDeviceGammaRamp` 写入（20Hz 节流 + 相同 LUT 字节去重）；
@@ -40,15 +46,20 @@
 
 ---
 
-## 📦 下载与使用（绿色免安装版）
+## 📦 下载与使用
 
-1. 下载 `LuminaControl-portable.zip` 并解压到任意英文或中文目录（建议不要放在需管理员权限的 `C:\Program Files`）。
-2. 双击运行 **`LuminaControl.exe`**，托盘区会出现太阳光环图标。
-3. 如遇多显卡识别或硬件调光排查需求，可双击 **`运行诊断.bat`** 生成 `logs\diagnose_latest.txt`，或在「设置 → 关于与反馈」一键打包反馈。
+### Windows 10 / 11 (64-bit)
+1. 下载 **`LuminaControl-windows-portable.zip`** 并解压到任意可写目录。
+2. 双击运行 **`LuminaControl.exe`**（内置全部运行库，无需安装 Python）。
+3. 硬件诊断可双击 **`运行诊断.bat`** 或在「设置 → 关于与反馈」一键打包反馈。
 
-### 系统要求
-- **操作系统**：Windows 10 / Windows 11 (64-bit)
-- **运行依赖**：绿色版已内置全部运行库，无需安装 Python 或其他运行环境。
+### macOS (Apple Silicon M1–M4)
+1. 下载 **`LuminaControl-macos-arm64.dmg`**（或 `.zip`），将 **`LuminaControl.app`** 拖入 `应用程序 (Applications)`。
+2. 开源版本采用本地自签名，首次打开如遇 macOS 安全提示，在终端执行一次：
+   ```bash
+   xattr -cr /Applications/LuminaControl.app
+   ```
+3. 启动后图标驻留顶部菜单栏，支持在「设置 → 平滑与通用」一键切换为 English 界面。
 
 ---
 

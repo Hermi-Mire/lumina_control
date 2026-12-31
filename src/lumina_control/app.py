@@ -18,8 +18,8 @@ _logger = logging.getLogger(__name__)
 
 
 def _attach_parent_console_if_needed() -> None:
-    """In windowed PyInstaller builds, re-attach stdout/stderr to parent cmd/PowerShell."""
-    if not getattr(sys, "frozen", False):
+    """In windowed PyInstaller builds on Windows, re-attach stdout/stderr to parent console."""
+    if sys.platform != "win32" or not getattr(sys, "frozen", False):
         return
     if sys.stdout is not None and sys.stderr is not None:
         return
@@ -33,11 +33,18 @@ def _attach_parent_console_if_needed() -> None:
 
 
 def open_log_directory() -> Path:
-    """Open the active logs directory in Windows Explorer."""
+    """Open the active logs directory in Windows Explorer or macOS Finder."""
+    import subprocess
+
     log_dir = get_log_file_path().parent
     log_dir.mkdir(parents=True, exist_ok=True)
     try:
-        os.startfile(str(log_dir))  # type: ignore[attr-defined]
+        if sys.platform == "darwin":
+            subprocess.Popen(["open", str(log_dir)])
+        elif sys.platform == "win32":
+            os.startfile(str(log_dir))  # type: ignore[attr-defined]
+        else:
+            subprocess.Popen(["xdg-open", str(log_dir)])
     except Exception as exc:
         _logger.warning("Failed to open log directory %s: %r", log_dir, exc)
     return log_dir
@@ -112,27 +119,29 @@ def run_gui(start_hidden: bool = False) -> int:
     osd = BrightnessOsd()
     tray = LuminaTrayIcon(panel)
 
-    # Catch Win32 WM_DISPLAYCHANGE (0x007E) & WM_POWERBROADCAST (0x0218) to log driver/display resets
-    # and auto-heal wiped Gamma LUTs (brightness + eye-care color temp).
-    class _WinDisplayEventFilter(QAbstractNativeEventFilter):
-        def nativeEventFilter(self, event_type, message):
-            try:
-                if event_type in (b"windows_generic_MSG", b"windows_dispatcher_MSG"):
-                    from ctypes import wintypes
+    native_filter = None
+    if sys.platform == "win32":
+        # Catch Win32 WM_DISPLAYCHANGE (0x007E) & WM_POWERBROADCAST (0x0218) to log driver/display resets
+        # and auto-heal wiped Gamma LUTs (brightness + eye-care color temp).
+        class _WinDisplayEventFilter(QAbstractNativeEventFilter):
+            def nativeEventFilter(self, event_type, message):
+                try:
+                    if event_type in (b"windows_generic_MSG", b"windows_dispatcher_MSG"):
+                        from ctypes import wintypes
 
-                    msg = wintypes.MSG.from_address(int(message))
-                    if msg.message == 0x007E:  # WM_DISPLAYCHANGE
-                        _logger.warning("OS native event: WM_DISPLAYCHANGE received; scheduling Gamma check")
-                        QTimer.singleShot(1500, manager.verify_and_heal_gamma)
-                    elif msg.message == 0x0218:  # WM_POWERBROADCAST
-                        _logger.info("OS native event: WM_POWERBROADCAST (wParam=%#x); scheduling Gamma check", msg.wParam)
-                        QTimer.singleShot(2000, manager.verify_and_heal_gamma)
-            except Exception:
-                pass
-            return False, 0
+                        msg = wintypes.MSG.from_address(int(message))
+                        if msg.message == 0x007E:  # WM_DISPLAYCHANGE
+                            _logger.warning("OS native event: WM_DISPLAYCHANGE received; scheduling Gamma check")
+                            QTimer.singleShot(1500, manager.verify_and_heal_gamma)
+                        elif msg.message == 0x0218:  # WM_POWERBROADCAST
+                            _logger.info("OS native event: WM_POWERBROADCAST (wParam=%#x); scheduling Gamma check", msg.wParam)
+                            QTimer.singleShot(2000, manager.verify_and_heal_gamma)
+                except Exception:
+                    pass
+                return False, 0
 
-    native_filter = _WinDisplayEventFilter()
-    app.installNativeEventFilter(native_filter)
+        native_filter = _WinDisplayEventFilter()
+        app.installNativeEventFilter(native_filter)
 
     # Lightweight 12s read-only Gamma LUT watchdog: zero writes unless OS/GPU driver wiped our LUT
     gamma_guard_timer = QTimer()
@@ -298,7 +307,8 @@ def run_gui(start_hidden: bool = False) -> int:
         cleaned_up = True
         _logger.info("Shutting down Lumina Control and restoring software dimmers.")
         gamma_guard_timer.stop()
-        app.removeNativeEventFilter(native_filter)
+        if native_filter is not None:
+            app.removeNativeEventFilter(native_filter)
         adaptive_scheduler.stop()
         input_manager.stop_all()
         manager.shutdown()

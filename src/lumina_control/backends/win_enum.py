@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import ctypes
 import re
-from ctypes import wintypes
+import sys
 from typing import List, Optional
 
 from ..models import RawWinDisplay, Rect
@@ -15,36 +15,6 @@ EDD_GET_DEVICE_INTERFACE_NAME = 0x00000001
 MONITORINFOF_PRIMARY = 0x00000001
 
 _UID_RE = re.compile(r"UID(\d+)", re.IGNORECASE)
-
-
-class _DISPLAY_DEVICEW(ctypes.Structure):
-    _fields_ = [
-        ("cb", wintypes.DWORD),
-        ("DeviceName", wintypes.WCHAR * 32),
-        ("DeviceString", wintypes.WCHAR * 128),
-        ("StateFlags", wintypes.DWORD),
-        ("DeviceID", wintypes.WCHAR * 128),
-        ("DeviceKey", wintypes.WCHAR * 128),
-    ]
-
-
-class _MONITORINFOEXW(ctypes.Structure):
-    _fields_ = [
-        ("cbSize", wintypes.DWORD),
-        ("rcMonitor", wintypes.RECT),
-        ("rcWork", wintypes.RECT),
-        ("dwFlags", wintypes.DWORD),
-        ("szDevice", wintypes.WCHAR * 32),
-    ]
-
-
-_MONITORENUMPROC = ctypes.WINFUNCTYPE(
-    wintypes.BOOL,
-    wintypes.HMONITOR,
-    wintypes.HDC,
-    ctypes.POINTER(wintypes.RECT),
-    wintypes.LPARAM,
-)
 
 
 def extract_instance_and_uid(device_id: str) -> tuple[str, Optional[str]]:
@@ -58,6 +28,27 @@ def extract_instance_and_uid(device_id: str) -> tuple[str, Optional[str]]:
 
 def _enum_monitor_rects() -> dict[str, tuple[Rect, bool]]:
     """Map GDI device names (e.g. \\\\.\\DISPLAY1) to desktop Rect and primary flag."""
+    if sys.platform != "win32":
+        return {}
+    from ctypes import wintypes
+
+    class _MONITORINFOEXW(ctypes.Structure):
+        _fields_ = [
+            ("cbSize", wintypes.DWORD),
+            ("rcMonitor", wintypes.RECT),
+            ("rcWork", wintypes.RECT),
+            ("dwFlags", wintypes.DWORD),
+            ("szDevice", wintypes.WCHAR * 32),
+        ]
+
+    _MONITORENUMPROC = ctypes.WINFUNCTYPE(
+        wintypes.BOOL,
+        wintypes.HMONITOR,
+        wintypes.HDC,
+        ctypes.POINTER(wintypes.RECT),
+        wintypes.LPARAM,
+    )
+
     user32 = ctypes.windll.user32
     result: dict[str, tuple[Rect, bool]] = {}
 
@@ -79,6 +70,20 @@ def _enum_monitor_rects() -> dict[str, tuple[Rect, bool]]:
 
 def enumerate_windows_displays() -> List[RawWinDisplay]:
     """Enumerate all active desktop monitors along with their driving GPU adapter."""
+    if sys.platform != "win32":
+        return []
+    from ctypes import wintypes
+
+    class _DISPLAY_DEVICEW(ctypes.Structure):
+        _fields_ = [
+            ("cb", wintypes.DWORD),
+            ("DeviceName", wintypes.WCHAR * 32),
+            ("DeviceString", wintypes.WCHAR * 128),
+            ("StateFlags", wintypes.DWORD),
+            ("DeviceID", wintypes.WCHAR * 128),
+            ("DeviceKey", wintypes.WCHAR * 128),
+        ]
+
     user32 = ctypes.windll.user32
     monitor_rects = _enum_monitor_rects()
     displays: List[RawWinDisplay] = []

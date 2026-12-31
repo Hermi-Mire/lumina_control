@@ -122,3 +122,41 @@ def export_windows_ico(output_path: Path) -> Path:
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_bytes(header + bytes(dir_entries) + b"".join(p for _, p in png_frames))
     return output_path
+
+
+def export_macos_icns(output_path: Path) -> Path:
+    """Export a macOS .icns bundle using Apple's iconutil (falls back to 512px PNG if unavailable)."""
+    import shutil
+    import subprocess
+    import tempfile
+
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    iconutil = shutil.which("iconutil")
+    if iconutil:
+        with tempfile.TemporaryDirectory() as td:
+            iconset = Path(td) / "LuminaControl.iconset"
+            iconset.mkdir()
+            specs = [
+                (16, "icon_16x16.png"),
+                (32, "icon_16x16@2x.png"),
+                (32, "icon_32x32.png"),
+                (64, "icon_32x32@2x.png"),
+                (128, "icon_128x128.png"),
+                (256, "icon_128x128@2x.png"),
+                (256, "icon_256x256.png"),
+                (512, "icon_256x256@2x.png"),
+                (512, "icon_512x512.png"),
+                (1024, "icon_512x512@2x.png"),
+            ]
+            for sz, fname in specs:
+                render_logo_pixmap(sz, transparent_bg=False).save(str(iconset / fname), "PNG")
+            subprocess.run(
+                [iconutil, "-c", "icns", str(iconset), "-o", str(output_path)],
+                check=True,
+            )
+            return output_path
+
+    # Cross-platform fallback PNG if run outside macOS
+    png_path = output_path.with_suffix(".png")
+    render_logo_pixmap(512, transparent_bg=False).save(str(png_path), "PNG")
+    return png_path
